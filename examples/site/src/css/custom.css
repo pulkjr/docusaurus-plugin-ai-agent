@@ -1,0 +1,31 @@
+:root {
+  --ifm-color-primary: #1f6feb;
+  --ifm-color-primary-dark: #1a64d4;
+  --ifm-color-primary-darker: #185ec8;
+  --ifm-color-primary-darkest: #144da5;
+  --ifm-color-primary-light: #3a80ed;
+  --ifm-color-primary-lighter: #4789ee;
+  --ifm-color-primary-lightest: #6ea2f1;
+}
+
+/* Dark mode needs its own, lighter primary: #1f6feb is 3.7:1 on the dark background. */
+[data-theme='dark'] {
+  --ifm-color-primary: #58a6ff;
+  --ifm-color-primary-dark: #3694ff;
+  --ifm-color-primary-darker: #258bff;
+  --ifm-color-primary-darkest: #0070f0;
+  --ifm-color-primary-light: #69afff;
+  --ifm-color-primary-lighter: #71b3ff;
+  --ifm-color-primary-lightest: #8ac1ff;
+}
+
+/* Active sidebar/breadcrumb sit on a grey tint: the base primary is 4.1:1 there. */
+[data-theme='light'] {
+  --ifm-menu-color-active: var(--ifm-color-primary-dark);
+  --ifm-breadcrumb-color-active: var(--ifm-color-primary-dark);
+}
+
+/* Links in prose are underlined, so colour alone doesn't carry them. */
+.theme-doc-markdown a {
+  text-decoration: underline;
+}

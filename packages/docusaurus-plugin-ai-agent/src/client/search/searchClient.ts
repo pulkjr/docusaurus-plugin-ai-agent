@@ -1,0 +1,92 @@
+import { loadDocsData } from '../data.js';
+import { SearchEngine, type ChunkHit, type SearchOptions, type SearchResponse } from './engine.js';
+import type { WorkerRequest, WorkerResponse } from './protocol.js';
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/**
+ * Keyword search over the build-time index. Runs in a Web Worker when
+ * possible so building the index never blocks typing; falls back to the
+ * main thread otherwise.
+ */
+export interface SearchClient {
+  ready: Promise<void>;
+  search(query: string, options?: SearchOptions): Promise<SearchResponse>;
+  searchChunks(query: string, limit?: number, type?: string): Promise<ChunkHit[]>;
+}
+
+class WorkerSearchClient implements SearchClient {
+  private seq = 0;
+  private pending = new Map<
+    number,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void }
+  >();
+  ready: Promise<void>;
+
+  constructor(
+    private worker: Worker,
+    dataPath: string,
+  ) {
+    worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+      const p = this.pending.get(ev.data.id);
+      if (!p) return;
+      this.pending.delete(ev.data.id);
+      if (ev.data.ok) p.resolve(ev.data.result);
+      else p.reject(new Error(ev.data.error));
+    };
+    this.ready = this.call({ type: 'init', dataPath }).then(() => undefined);
+  }
+
+  private call<T>(req: DistributiveOmit<WorkerRequest, 'id'>): Promise<T> {
+    const id = ++this.seq;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      this.worker.postMessage({ ...req, id } as WorkerRequest);
+    });
+  }
+
+  async search(query: string, options?: SearchOptions) {
+    await this.ready;
+    return this.call<SearchResponse>({ type: 'search', query, options });
+  }
+
+  async searchChunks(query: string, limit?: number, docType?: string) {
+    await this.ready;
+    return this.call<ChunkHit[]>({ type: 'searchChunks', query, limit, docType });
+  }
+}
+
+class InlineSearchClient implements SearchClient {
+  private engine: Promise<SearchEngine>;
+  ready: Promise<void>;
+  constructor(dataPath: string) {
+    this.engine = loadDocsData(dataPath).then((d) => new SearchEngine(d.pages, d.chunks));
+    this.ready = this.engine.then(() => undefined);
+  }
+  async search(query: string, options?: SearchOptions) {
+    return (await this.engine).search(query, options);
+  }
+  async searchChunks(query: string, limit?: number, type?: string) {
+    return (await this.engine).searchChunks(query, limit, type);
+  }
+}
+
+const clients = new Map<string, SearchClient>();
+
+export function getSearchClient(dataPath: string): SearchClient {
+  let c = clients.get(dataPath);
+  if (!c) {
+    let worker: Worker | undefined;
+    try {
+      if (typeof Worker !== 'undefined') {
+        worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      }
+    } catch {
+      worker = undefined;
+    }
+    c = worker ? new WorkerSearchClient(worker, dataPath) : new InlineSearchClient(dataPath);
+    c.ready.catch(() => clients.delete(dataPath));
+    clients.set(dataPath, c);
+  }
+  return c;
+}

@@ -1,0 +1,191 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
+
+/*
+ * Accessibility gate for the plugin's own UI, in light and dark mode.
+ * WCAG 2.2 AA rules, failing on ANY impact. Scopes are the plugin's own
+ * regions; the host theme's chrome (brand, docs sidebar, breadcrumbs) is the
+ * site's responsibility and is left out.
+ *
+ * Run alone with `npm run test:a11y`; CI runs it as its own step.
+ */
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const STEP = '/docs/procedures/patch-esxi-host/prechecks';
+/** The plugin's navbar items, without the host's brand and links. */
+const NAVBAR = 'nav.navbar';
+const NAVBAR_HOST = ['.navbar__brand', '.navbar__items > a.navbar__link', '.navbar__toggle'];
+
+async function audit(
+  page: Page,
+  info: TestInfo,
+  name: string,
+  include: string[],
+  exclude: string[] = [],
+) {
+  const builder = new AxeBuilder({ page }).withTags(TAGS);
+  for (const s of include) builder.include(s);
+  for (const s of exclude) builder.exclude(s);
+  const { violations } = await builder.analyze();
+  if (violations.length) {
+    await info.attach(`axe-${name}.json`, {
+      body: JSON.stringify(violations, null, 2),
+      contentType: 'application/json',
+    });
+  }
+  expect(
+    violations.map(
+      (v) => `${v.id} [${v.impact}] ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`,
+    ),
+    `axe: ${name}`,
+  ).toEqual([]);
+}
+
+/** Skip onboarding, optionally with a key so the agent is live (mock LLM). */
+async function prime(page: Page, path: string, { key = false } = {}) {
+  await page.goto(path);
+  await page.evaluate((withKey) => {
+    localStorage.setItem('ai-agent:onboardingDismissed', '1');
+    localStorage.setItem('ai-agent:actor', 'Ana');
+    if (withKey) localStorage.setItem('ai-agent:apiKey', 'test-key');
+  }, key);
+  await page.reload();
+}
+
+async function declare(page: Page, title: string) {
+  await page.goto('/incident');
+  await page.getByLabel('Title').fill(title);
+  await page.getByRole('button', { name: 'Declare and start the timeline' }).click();
+  await expect(page.getByRole('tab', { name: 'Timeline' })).toBeVisible();
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`a11y (${colorScheme})`, { tag: '@a11y' }, () => {
+    // Reduced motion: no pulsing fills caught mid-animation.
+    test.use({ colorScheme, reducedMotion: 'reduce' });
+
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => {
+        // The host follows the OS scheme only until the user toggles; keep it on the OS.
+        localStorage.removeItem('theme');
+      });
+    });
+
+    test('onboarding dialog', async ({ page }, info) => {
+      await page.goto('/docs/intro');
+      await expect(page.getByRole('dialog', { name: 'Enable the docs agent' })).toBeVisible();
+      await audit(page, info, 'onboarding', ['dialog[open]']);
+    });
+
+    test('navbar search, open with results', async ({ page }, info) => {
+      await prime(page, '/docs/intro');
+      await page.getByRole('combobox', { name: 'Search the docs' }).fill('vcenter');
+      await expect(page.getByRole('listbox').first()).toBeVisible();
+      await audit(page, info, 'navbar-search', [NAVBAR], NAVBAR_HOST);
+    });
+
+    test('search page', async ({ page }, info) => {
+      await prime(page, '/search?q=vcenter');
+      await audit(page, info, 'search-page', ['main', '.ai-agent-search']);
+    });
+
+    test('agent panel with a reply and the chat switcher', async ({ page }, info) => {
+      await prime(page, STEP, { key: true });
+      await page.getByRole('button', { name: 'Open docs agent' }).click();
+      const dialog = '[role="dialog"][aria-label="Docs agent"]';
+      const box = page.getByLabel('Message the docs agent');
+      await box.fill('what is N+1');
+      await box.press('Enter');
+      await expect(page.getByText('[Mock LLM]').first()).toBeVisible();
+      await audit(page, info, 'panel', [dialog]);
+      await box.fill('/');
+      await expect(page.getByRole('listbox')).toBeVisible();
+      await audit(page, info, 'panel-slash-menu', [dialog]);
+      await box.fill('/new Outage');
+      await box.press('Enter');
+      await page.getByRole('button', { name: /Switch chat/ }).click();
+      await audit(page, info, 'chat-switcher', [dialog]);
+    });
+
+    test('chat page', async ({ page }, info) => {
+      await prime(page, '/chat', { key: true });
+      await audit(page, info, 'chat-page', ['main']);
+    });
+
+    test('steps panel and work log', async ({ page }, info) => {
+      await prime(page, '/docs/procedures/patch-esxi-host/');
+      await page.getByRole('button', { name: /^Steps of Patch an ESXi host/ }).click();
+      const panel = page.getByRole('dialog', { name: /^Steps of Patch an ESXi host/ });
+      await panel.getByLabel('Working on').fill('Prod Boston VMware cluster');
+      await panel.getByLabel('Working on').press('Enter');
+      await panel.getByLabel('Work item').fill('AB#12345');
+      await panel.getByLabel('Work item').press('Enter');
+      await panel.getByLabel(/^Step 1 done/).check({ force: true });
+      await audit(page, info, 'steps-panel', [NAVBAR], NAVBAR_HOST);
+
+      await page.goto('/worklog');
+      await expect(page.getByLabel(/Work item for Prod Boston VMware cluster/)).toBeVisible();
+      await audit(page, info, 'worklog', ['main']);
+      await page.getByRole('button', { name: /^Delete .* from the work log/ }).click();
+      await audit(page, info, 'worklog-confirm-delete', ['main']);
+    });
+
+    test('incident list, detail tabs and close dialog', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await audit(page, info, 'incident-empty', ['main']);
+      await declare(page, 'Storage latency');
+      await audit(page, info, 'incident-timeline', ['main']);
+      for (const tab of [/After-action report/, 'Ask the team', /Milestones/]) {
+        await page.getByRole('tab', { name: tab }).click();
+        await audit(page, info, `incident-tab-${String(tab)}`, ['main']);
+      }
+      await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+      await expect(page.getByRole('dialog', { name: /milestones/ })).toBeVisible();
+      await audit(page, info, 'incident-pill-menu', [NAVBAR], NAVBAR_HOST);
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: 'Close as false positive…' }).click();
+      await audit(page, info, 'incident-close', ['main']);
+
+      // List with an active incident: the filled SEV badge.
+      await page.goto('/incident');
+      await expect(page.getByRole('link', { name: /Storage latency/ }).first()).toBeVisible();
+      await audit(page, info, 'incident-list-active', ['main']);
+    });
+
+    test('overdue milestone', async ({ page }, info) => {
+      await page.clock.install({ time: new Date('2026-12-12T14:00:00Z') });
+      await prime(page, '/incident');
+      await declare(page, 'Array failover');
+      await page.clock.fastForward(2 * 60 * 60_000);
+      await expect(page.getByRole('tab', { name: /Milestones/ })).toContainText('overdue');
+      await audit(page, info, 'milestone-overdue', ['main', NAVBAR], NAVBAR_HOST);
+      await page.getByRole('tab', { name: /Milestones/ }).click();
+      await audit(page, info, 'milestone-tab-overdue', ['main']);
+    });
+
+    test('procedure notes and the Procedures tab', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'ESXi patch went wrong');
+      await page.goto(STEP);
+      await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+      await page.getByRole('button', { name: /^Add this page to INC-/ }).click();
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Record output', exact: true }).first().click();
+      await page.getByLabel('Record output', { exact: true }).fill('esx01 Connected');
+      await audit(page, info, 'annotator-editing', ['[data-ai-agent-notes-ui]']);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.locator('[data-ai-agent-notes] li').first()).toBeVisible();
+      await audit(page, info, 'annotator-notes', [
+        '[data-ai-agent-notes]',
+        '[data-ai-agent-notes-ui]',
+      ]);
+
+      await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+      await page.getByRole('link', { name: 'Procedures' }).click();
+      const frame = page.frameLocator('iframe[title^="Procedure:"]');
+      await expect(frame.getByText('esx01 Connected')).toBeVisible();
+      await audit(page, info, 'procedures-tab', ['main']);
+    });
+  });
+}

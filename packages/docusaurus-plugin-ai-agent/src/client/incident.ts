@@ -1,0 +1,1259 @@
+/**
+ * Incident mode: one record per outage, kept while you work it and turned
+ * into an after-action report (AAR) when it is over.
+ *
+ * Two streams go into one timeline, all times stored as epoch ms and shown in UTC:
+ *  - human notes: what you saw, tried, decided and told people, by category;
+ *  - system entries: written by the plugin (declared, severity/role/milestone
+ *    changes, runbooks opened, procedure steps ticked, questions put to the agent).
+ *
+ * Entries are never deleted. Edits keep the earlier text; "strike" marks an
+ * entry as wrong but keeps it, so the timeline stays an honest record.
+ *
+ * Storage (always localStorage, never auto-deleted while open):
+ *   ai-agent:incident:<id>     one incident, so two tabs never overwrite each other
+ *   ai-agent:activeIncident    the incident this browser is in "incident mode" for
+ * Pure functions + a thin Storage wrapper: no React, easy to test.
+ */
+import type { IncidentOptions } from '../shared/types.js';
+import type { MilestoneRule } from './milestoneRules.js';
+
+export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+export const SEVERITIES: readonly Severity[] = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
+
+export type Category =
+  'detection' | 'triage' | 'mitigation' | 'escalation' | 'comms' | 'resolution' | 'note';
+export const CATEGORIES: readonly Category[] = [
+  'detection',
+  'triage',
+  'mitigation',
+  'escalation',
+  'comms',
+  'resolution',
+  'note',
+];
+export const CATEGORY_LABEL: Record<Category, string> = {
+  detection: 'Detection',
+  triage: 'Triage',
+  mitigation: 'Mitigation',
+  escalation: 'Escalation',
+  comms: 'Comms',
+  resolution: 'Resolution',
+  note: 'Note',
+};
+
+/** human = typed by a responder; system = written by the plugin; agent = a question to the docs agent and its answer. */
+export type EntrySource = 'human' | 'system' | 'agent';
+
+export interface TimelineEntry {
+  id: string;
+  /** When it happened (may be earlier than recordedAt for backfilled notes). */
+  at: number;
+  /** When it was written down. */
+  recordedAt: number;
+  actor: string;
+  category: Category;
+  source: EntrySource;
+  text: string;
+  /** Pasted command output / logs, or the agent's answer. Shown as a block. */
+  detail?: string;
+  /** Page this entry is about (runbook opened, step ticked, answer source). */
+  link?: { url: string; title: string };
+  /** Earlier versions, oldest first. */
+  revisions?: { at: number; actor: string; text: string }[];
+  /** Marked wrong. Kept in the record, left out of the report. */
+  struck?: { at: number; actor: string; reason?: string };
+  /** Team room persona that answered (agent entries only). */
+  persona?: { id: string; name: string };
+  /** Marks an incident milestone (rule) done or skipped. Strike the entry to undo. */
+  milestone?: MilestoneMark;
+  /** A note or command output pinned to a place in a procedure page (see annotations.ts). */
+  annotation?: EntryAnnotation;
+}
+
+/** Where in a docs page a timeline entry was written (inline procedure notes). */
+export interface EntryAnnotation {
+  kind: 'output' | 'note' | 'improvement';
+  pageUrl: string;
+  pageTitle: string;
+  /** Text of the code block the output belongs to. */
+  command?: string;
+  anchor: { headingId?: string; blockIndex?: number; blockHash?: string };
+  /** Step number within its procedure, and the procedure. */
+  stepN?: number;
+  procedureUrl?: string;
+  procedureTitle?: string;
+  /** Improvement sent to the process owner. */
+  sentAt?: number;
+}
+
+export interface MilestoneMark {
+  ruleId: string;
+  action: 'done' | 'waived';
+  reason?: string;
+}
+
+export type Milestone = 'impactStart' | 'detected' | 'declared' | 'mitigated' | 'resolved';
+export const MILESTONES: readonly Milestone[] = [
+  'impactStart',
+  'detected',
+  'declared',
+  'mitigated',
+  'resolved',
+];
+export const MILESTONE_LABEL: Record<Milestone, string> = {
+  impactStart: 'Impact started',
+  detected: 'Detected',
+  declared: 'Declared (acknowledged)',
+  mitigated: 'Mitigated (contained)',
+  resolved: 'Resolved',
+};
+const MILESTONE_CATEGORY: Record<Milestone, Category> = {
+  impactStart: 'detection',
+  detected: 'detection',
+  declared: 'triage',
+  mitigated: 'mitigation',
+  resolved: 'resolution',
+};
+
+export type Role = 'ic' | 'tech' | 'comms';
+export const ROLE_LABEL: Record<Role, string> = {
+  ic: 'Incident commander',
+  tech: 'Technical lead',
+  comms: 'Communications lead',
+};
+
+export type Priority = 'P1' | 'P2' | 'P3';
+
+export interface ActionItem {
+  id: string;
+  text: string;
+  owner: string;
+  /** YYYY-MM-DD */
+  due?: string;
+  priority: Priority;
+  done: boolean;
+  /** Azure DevOps work item tracking it, if any. */
+  workItemId?: number;
+  /** Page it is about, e.g. the procedure to update. */
+  link?: { url: string; title: string };
+  createdAt: number;
+}
+
+export interface Review {
+  /** The narrative part of the AAR, markdown. Written by the AI, edited by people. */
+  draft: string;
+  draftedAt?: number;
+  draftModel?: string;
+  /** A person read the draft and signed it off. */
+  reviewedAt?: number;
+  reviewedBy?: string;
+  /** Why the incident needs no follow-up actions (instead of adding some). */
+  noActionsReason?: string;
+}
+
+export type EscalationKind = 'vendor' | 'tier' | 'team' | 'management' | 'other';
+export const ESCALATION_KINDS: readonly EscalationKind[] = [
+  'vendor',
+  'tier',
+  'team',
+  'management',
+  'other',
+];
+export const ESCALATION_KIND_LABEL: Record<EscalationKind, string> = {
+  vendor: 'Vendor support',
+  tier: 'Next support tier',
+  team: 'Another team',
+  management: 'Management',
+  other: 'Other',
+};
+
+/** A hand-off for help: to a vendor, the next tier, another team, or up the chain. */
+export interface Escalation {
+  id: string;
+  kind: EscalationKind;
+  /** Who, e.g. "VMware support", "Storage tier 3", "Network on-call". */
+  to: string;
+  /** Vendor case / ticket / page number. */
+  reference?: string;
+  /** Person or channel reached, e.g. "J. Smith, +1 555…", "#storage-oncall". */
+  contact?: string;
+  /** Why it was escalated, what was asked for. */
+  reason: string;
+  /** Vendor severity / priority as filed, e.g. "S1", "P2". */
+  priority?: string;
+  by: string;
+  escalatedAt: number;
+  /** They picked it up and started working it. */
+  engagedAt?: number;
+  /** Escalation ended (handed back, resolved, or no longer needed). */
+  releasedAt?: number;
+  outcome?: string;
+}
+
+export interface Incident {
+  id: string;
+  /** Human-friendly reference, e.g. INC-20261212-1432. */
+  ref: string;
+  title: string;
+  severity: Severity;
+  /** Affected services, hosts, LUNs, sites… free text. */
+  services: string;
+  /** Who/what is affected and how, in plain words. */
+  impact: string;
+  roles: Partial<Record<Role, string>>;
+  milestones: Partial<Record<Milestone, number>>;
+  entries: TimelineEntry[];
+  actions: ActionItem[];
+  /** Missing in records from before escalations existed; use escalationsOf(). */
+  escalations?: Escalation[];
+  review: Review;
+  /** The agent chat used for this incident. */
+  chatId?: string;
+  /** Subject-matter expert set up for this incident in the team room. */
+  specialist?: Specialist;
+  /** Milestone rules in force when it was declared (missing in older records; use milestoneRulesOf()). */
+  milestoneRules?: MilestoneRule[];
+  /**
+   * Set when an open incident from before milestones existed got the site's
+   * rules: recurring milestones count from here, not from declared.
+   */
+  milestoneRulesAdoptedAt?: number;
+  workItemId?: number;
+  /** Docs pages pinned to this incident (missing in older records; use pagesOf()). */
+  pages?: IncidentPage[];
+  createdAt: number;
+  updatedAt: number;
+  closedAt?: number;
+  closedBy?: string;
+  /** How it was closed (missing in older records; use closureOf()). */
+  closure?: Closure;
+}
+
+/**
+ * How an incident was closed:
+ *  - complete: the review was done here (draft, sign-off, actions);
+ *  - external: the review was held elsewhere (a wiki page, a problem ticket);
+ *  - false-positive: there was no incident;
+ *  - duplicate: another incident covers it.
+ * False positives and duplicates are kept but left out of the trends.
+ */
+export type ClosureKind = 'complete' | 'external' | 'false-positive' | 'duplicate';
+export const CLOSURE_KINDS: readonly ClosureKind[] = [
+  'complete',
+  'external',
+  'false-positive',
+  'duplicate',
+];
+export const CLOSURE_LABEL: Record<ClosureKind, string> = {
+  complete: 'Full review here',
+  external: 'Review done elsewhere',
+  'false-positive': 'False positive',
+  duplicate: 'Duplicate',
+};
+
+export interface Closure {
+  kind: ClosureKind;
+  /** Why it was a false positive (or any note on the closure). */
+  reason?: string;
+  /** Link to the review held elsewhere. */
+  externalUrl?: string;
+  /** Ticket / document id of the review held elsewhere. */
+  externalRef?: string;
+  /** Incident id this one duplicates. */
+  duplicateOf?: string;
+}
+
+/** A docs page pinned to the incident (runbook used), for the Procedures tab and the AAR. */
+export interface IncidentPage {
+  url: string;
+  title: string;
+  kind: PageKind;
+  pinnedAt: number;
+  pinnedBy: string;
+}
+export type PageKind = 'procedure' | 'procedure step' | 'page';
+
+/** Team room subject-matter expert, briefed by the model from the incident (editable). */
+export interface Specialist {
+  name: string;
+  focus: string;
+  brief: string;
+  at: number;
+  by: string;
+  /** 'model' when drafted by the LLM, else the person who last edited it. */
+  source: 'model' | 'human';
+}
+
+export const MAX_BRIEF = 2000;
+
+export function setSpecialist(
+  inc: Incident,
+  s: Omit<Specialist, 'at'> | undefined,
+  now = Date.now(),
+): Incident {
+  if (!s) {
+    const { specialist: _, ...rest } = inc;
+    return { ...rest, updatedAt: now };
+  }
+  return {
+    ...inc,
+    specialist: {
+      name: clip(s.name.trim(), 60) || 'Subject-matter expert',
+      focus: clip(s.focus.trim(), 300),
+      brief: clip(s.brief.trim(), MAX_BRIEF),
+      by: s.by.trim() || 'Unknown',
+      source: s.source,
+      at: now,
+    },
+    updatedAt: now,
+  };
+}
+
+export type Status = 'active' | 'mitigated' | 'resolved' | 'closed';
+export const STATUS_LABEL: Record<Status, string> = {
+  active: 'Active',
+  mitigated: 'Mitigated',
+  resolved: 'Resolved, review pending',
+  closed: 'Closed',
+};
+
+export const INCIDENT_PREFIX = 'ai-agent:incident:';
+export const ACTIVE_INCIDENT_KEY = 'ai-agent:activeIncident';
+export const ACTOR_KEY = 'ai-agent:actor';
+export const MAX_TEXT = 4000;
+export const MAX_DETAIL = 20_000;
+/** Agent answers kept in the timeline (the chat itself is trimmed and expires). */
+export const MAX_AGENT_ANSWER = 6000;
+const DAY = 86_400_000;
+
+let seq = 0;
+const newId = () =>
+  `${Date.now().toString(36)}-${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+// ---------- Time ----------
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** 2026-12-12 14:32:05Z */
+export function utcStamp(t: number): string {
+  const d = new Date(t);
+  return (
+    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
+    `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`
+  );
+}
+
+/** 14:32Z */
+export const utcTime = (t: number) => utcStamp(t).slice(11, 16) + 'Z';
+/** 2026-12-12 */
+export const utcDate = (t: number) => utcStamp(t).slice(0, 10);
+/** 2026-12-12 14:32 (for UTC input fields) */
+export const utcInput = (t: number) => utcStamp(t).slice(0, 16);
+
+/**
+ * Parse a UTC time typed by a responder: "2026-12-12 14:32", "2026-12-12T14:32:05Z",
+ * or just "14:32" (taken as the most recent such time at or before `now`).
+ */
+export function parseUtc(input: string, now = Date.now()): number | undefined {
+  const s = input.trim().replace(/z$/i, '');
+  const full = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (full) {
+    const [, y, mo, d, h, mi, se] = full.map((v) => (v === undefined ? undefined : Number(v)));
+    const t = Date.UTC(y!, mo! - 1, d!, h!, mi!, se ?? 0);
+    const back = new Date(t);
+    // Reject impossible dates (Date.UTC rolls 31 Feb into March).
+    if (back.getUTCMonth() !== mo! - 1 || back.getUTCDate() !== d! || h! > 23 || mi! > 59) {
+      return undefined;
+    }
+    return t;
+  }
+  const time = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (time) {
+    const [, h, mi, se] = time.map((v) => (v === undefined ? undefined : Number(v)));
+    if (h! > 23 || mi! > 59 || (se ?? 0) > 59) return undefined;
+    const d = new Date(now);
+    let t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h!, mi!, se ?? 0);
+    if (t > now + 60_000) t -= DAY;
+    return t;
+  }
+  return undefined;
+}
+
+/** 1 h 05 min, 12 min, 40 s */
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  if (h < 48) return rest ? `${h} h ${pad(rest)} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return `${d} d ${h % 24} h`;
+}
+
+/** 01:02:03 elapsed clock for the navbar. */
+export function formatClock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  return `${h >= 100 ? h : pad(h)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+
+export function makeRef(t: number): string {
+  const s = utcStamp(t);
+  return `INC-${s.slice(0, 10).replace(/-/g, '')}-${s.slice(11, 13)}${s.slice(14, 16)}`;
+}
+
+// ---------- Derived state ----------
+
+export const closureOf = (inc: Incident): Closure => inc.closure ?? { kind: 'complete' };
+
+/** False positives and duplicates are kept but not counted in the mean times. */
+export const countsInTrends = (inc: Incident): boolean => {
+  const k = closureOf(inc).kind;
+  return k === 'complete' || k === 'external';
+};
+
+/** "Closed (false positive)", "Resolved, review pending"… */
+export function statusText(inc: Incident, all: Incident[] = []): string {
+  const st = statusOf(inc);
+  if (st !== 'closed') return STATUS_LABEL[st];
+  const c = closureOf(inc);
+  if (c.kind === 'false-positive') return 'Closed (false positive)';
+  if (c.kind === 'external') return 'Closed (review held elsewhere)';
+  if (c.kind === 'duplicate') {
+    const other = all.find((i) => i.id === c.duplicateOf);
+    return `Closed (duplicate${other ? ` of ${other.ref}` : ''})`;
+  }
+  return STATUS_LABEL.closed;
+}
+
+export function statusOf(inc: Incident): Status {
+  if (inc.closedAt) return 'closed';
+  if (inc.milestones.resolved) return 'resolved';
+  if (inc.milestones.mitigated) return 'mitigated';
+  return 'active';
+}
+
+/** Timeline in time order; ties keep the order they were written in. */
+export function sortedEntries(inc: Incident): TimelineEntry[] {
+  return [...inc.entries].sort((a, b) => a.at - b.at || a.recordedAt - b.recordedAt);
+}
+
+export interface Metrics {
+  /** Impact start → detected. */
+  ttd?: number;
+  /** Detected → declared/acknowledged. */
+  tta?: number;
+  /** Impact start → mitigated. */
+  ttc?: number;
+  /** Impact start → resolved. */
+  ttr?: number;
+}
+
+export function metrics(inc: Incident): Metrics {
+  const m = inc.milestones;
+  const start = m.impactStart ?? m.detected ?? m.declared;
+  const diff = (a?: number, b?: number) =>
+    a !== undefined && b !== undefined && b >= a ? b - a : undefined;
+  return {
+    ttd: diff(start, m.detected),
+    tta: diff(m.detected, m.declared),
+    ttc: diff(start, m.mitigated),
+    ttr: diff(start, m.resolved),
+  };
+}
+
+export const METRIC_LABEL: Record<keyof Metrics, string> = {
+  ttd: 'Time to detect (TTD)',
+  tta: 'Time to acknowledge (TTA)',
+  ttc: 'Time to contain / mitigate (TTC)',
+  ttr: 'Time to resolve (TTR)',
+};
+
+/** Means across incidents (MTTD, MTTA, MTTC, MTTR), counting only those with the value. */
+export function meanMetrics(
+  incidents: Incident[],
+): Metrics & { count: Record<keyof Metrics, number> } {
+  const keys: (keyof Metrics)[] = ['ttd', 'tta', 'ttc', 'ttr'];
+  const out: Metrics & { count: Record<keyof Metrics, number> } = {
+    count: { ttd: 0, tta: 0, ttc: 0, ttr: 0 },
+  };
+  for (const k of keys) {
+    const vals = incidents.map((i) => metrics(i)[k]).filter((v): v is number => v !== undefined);
+    out.count[k] = vals.length;
+    if (vals.length) out[k] = vals.reduce((a, b) => a + b, 0) / vals.length;
+  }
+  return out;
+}
+
+/** Where in the incident page a close-out requirement is met. */
+export type CheckWhere =
+  'timeline' | 'aar-impact' | 'aar-draft' | 'aar-actions' | 'escalations' | 'aar-close';
+
+export interface CheckItem {
+  id: string;
+  label: string;
+  done: boolean;
+  where: CheckWhere;
+}
+
+/** Closure details being filled in (not yet stored). */
+export type ClosureDraft = Partial<Closure> & { kind: ClosureKind };
+
+/**
+ * Everything closing needs for this kind of closure, met or not, in the order
+ * to do it. `closure` carries the reason / link / duplicate typed so far.
+ */
+export function closeChecklist(
+  inc: Incident,
+  closure: ClosureDraft = { kind: 'complete' },
+): CheckItem[] {
+  const out: CheckItem[] = [];
+  const add = (id: string, label: string, done: boolean, where: CheckWhere) =>
+    out.push({ id, label, done, where });
+  const resolved = () =>
+    add('resolved', 'Mark the incident resolved.', Boolean(inc.milestones.resolved), 'timeline');
+  switch (closure.kind) {
+    case 'false-positive':
+      add(
+        'reason',
+        'Say why it was a false positive.',
+        Boolean(closure.reason?.trim()),
+        'aar-close',
+      );
+      return out;
+    case 'duplicate':
+      add(
+        'duplicate',
+        'Choose the incident this one duplicates.',
+        Boolean(closure.duplicateOf && closure.duplicateOf !== inc.id),
+        'aar-close',
+      );
+      return out;
+    case 'external':
+      resolved();
+      add(
+        'external',
+        'Link the review held elsewhere (URL or ticket id).',
+        Boolean(closure.externalUrl?.trim() || closure.externalRef?.trim()),
+        'aar-close',
+      );
+      return out;
+    case 'complete': {
+      resolved();
+      add(
+        'impact',
+        'Describe the business / customer impact.',
+        Boolean(inc.impact.trim()),
+        'aar-impact',
+      );
+      const drafted = Boolean(inc.review.draft.trim());
+      add('draft', 'Write the review (or draft it with AI).', drafted, 'aar-draft');
+      add(
+        'signoff',
+        'Have a person review and sign off the draft.',
+        drafted && Boolean(inc.review.reviewedAt),
+        'aar-draft',
+      );
+      add(
+        'actions',
+        'Add at least one follow-up action, or record why none is needed.',
+        Boolean(inc.actions.length || inc.review.noActionsReason?.trim()),
+        'aar-actions',
+      );
+      const unowned = inc.actions.filter((a) => !a.owner.trim() || !a.due).length;
+      add(
+        'owned',
+        `Give every follow-up action an owner and a due date${unowned ? ` (${unowned} missing)` : ''}.`,
+        !unowned,
+        'aar-actions',
+      );
+      const open = escalationsOf(inc).filter((e) => !e.releasedAt).length;
+      add(
+        'escalations',
+        open
+          ? `Release ${open === 1 ? 'the open escalation' : `the ${open} open escalations`} (vendor cases / tickets) or record their outcome.`
+          : 'Release open escalations (vendor cases / tickets) or record their outcome.',
+        !open,
+        'escalations',
+      );
+      return out;
+    }
+  }
+}
+
+/** What still stands between this incident and closing it this way. */
+export function closeBlockers(
+  inc: Incident,
+  closure: ClosureDraft = { kind: 'complete' },
+): string[] {
+  return closeChecklist(inc, closure)
+    .filter((c) => !c.done)
+    .map((c) => c.label);
+}
+
+// ---------- Changes (each returns a new Incident) ----------
+
+export interface NewEntry {
+  category: Category;
+  text: string;
+  source?: EntrySource;
+  detail?: string;
+  link?: { url: string; title: string };
+  /** When it happened; defaults to now. */
+  at?: number;
+  persona?: { id: string; name: string };
+  milestone?: MilestoneMark;
+  annotation?: EntryAnnotation;
+}
+
+export function addEntry(inc: Incident, e: NewEntry, actor: string, now = Date.now()): Incident {
+  const text = clip(e.text.trim(), MAX_TEXT);
+  const detail = e.detail?.trim() ? clip(e.detail.replace(/\s+$/, ''), MAX_DETAIL) : undefined;
+  if (!text && !detail) return inc;
+  const entry: TimelineEntry = {
+    id: newId(),
+    at: e.at !== undefined && e.at <= now + 60_000 ? e.at : now,
+    recordedAt: now,
+    actor: actor.trim() || 'Unknown',
+    category: e.category,
+    source: e.source ?? 'human',
+    text: text || '(output attached)',
+  };
+  if (detail) entry.detail = detail;
+  if (e.link) entry.link = e.link;
+  if (e.persona) entry.persona = e.persona;
+  if (e.milestone) entry.milestone = e.milestone;
+  if (e.annotation) entry.annotation = e.annotation;
+  return { ...inc, entries: [...inc.entries, entry], updatedAt: now };
+}
+
+const sys = (inc: Incident, category: Category, text: string, actor: string, now: number) =>
+  addEntry(inc, { category, text, source: 'system' }, actor, now);
+
+export function createIncident(
+  init: { title: string; severity?: Severity; symptom?: string; services?: string; at?: number },
+  actor: string,
+  now = Date.now(),
+): Incident {
+  const severity = init.severity ?? 'SEV2';
+  const start = init.at !== undefined && init.at <= now ? init.at : now;
+  let inc: Incident = {
+    id: newId(),
+    ref: makeRef(now),
+    title: clip(init.title.trim() || 'Untitled incident', 120),
+    severity,
+    services: init.services?.trim() ?? '',
+    impact: '',
+    roles: actor.trim() ? { ic: actor.trim() } : {},
+    milestones: { impactStart: start, detected: start, declared: now },
+    entries: [],
+    actions: [],
+    escalations: [],
+    review: { draft: '' },
+    createdAt: now,
+    updatedAt: now,
+  };
+  inc = sys(
+    inc,
+    'triage',
+    `Incident declared (${severity})${actor.trim() ? `, ${actor.trim()} is incident commander` : ''}.`,
+    actor,
+    now,
+  );
+  if (init.symptom?.trim()) {
+    inc = addEntry(inc, { category: 'detection', text: init.symptom, at: start }, actor, now);
+  }
+  return inc;
+}
+
+export function editEntry(
+  inc: Incident,
+  id: string,
+  text: string,
+  actor: string,
+  now = Date.now(),
+): Incident {
+  const t = clip(text.trim(), MAX_TEXT);
+  return {
+    ...inc,
+    updatedAt: now,
+    entries: inc.entries.map((e) =>
+      e.id === id && e.source !== 'system' && t && t !== e.text
+        ? {
+            ...e,
+            text: t,
+            revisions: [
+              ...(e.revisions ?? []),
+              { at: now, actor: actor || 'Unknown', text: e.text },
+            ],
+          }
+        : e,
+    ),
+  };
+}
+
+/** Mark an entry wrong (or undo that). It stays in the record. */
+export function strikeEntry(
+  inc: Incident,
+  id: string,
+  actor: string,
+  now = Date.now(),
+  reason?: string,
+): Incident {
+  return {
+    ...inc,
+    updatedAt: now,
+    entries: inc.entries.map((e) => {
+      if (e.id !== id) return e;
+      if (e.struck) {
+        const { struck: _drop, ...rest } = e;
+        return rest;
+      }
+      return {
+        ...e,
+        struck: { at: now, actor: actor || 'Unknown', ...(reason ? { reason } : {}) },
+      };
+    }),
+  };
+}
+
+export function setMilestone(
+  inc: Incident,
+  m: Milestone,
+  at: number | undefined,
+  actor: string,
+  now = Date.now(),
+): Incident {
+  if (inc.milestones[m] === at) return inc;
+  const milestones = { ...inc.milestones };
+  if (at === undefined) delete milestones[m];
+  else milestones[m] = at;
+  const label = MILESTONE_LABEL[m];
+  const text =
+    at === undefined
+      ? `${label} time cleared.`
+      : inc.milestones[m] === undefined
+        ? `${label} at ${utcStamp(at)}.`
+        : `${label} time changed from ${utcStamp(inc.milestones[m]!)} to ${utcStamp(at)}.`;
+  // A "mitigated/resolved now" entry sits at that time; a correction sits at now.
+  const entryAt = at !== undefined && inc.milestones[m] === undefined ? at : now;
+  return addEntry(
+    { ...inc, milestones, updatedAt: now },
+    { category: MILESTONE_CATEGORY[m], text, source: 'system', at: entryAt },
+    actor,
+    now,
+  );
+}
+
+export function setSeverity(inc: Incident, s: Severity, actor: string, now = Date.now()): Incident {
+  if (inc.severity === s) return inc;
+  return sys(
+    { ...inc, severity: s },
+    'triage',
+    `Severity changed from ${inc.severity} to ${s}.`,
+    actor,
+    now,
+  );
+}
+
+export function setRole(
+  inc: Incident,
+  role: Role,
+  name: string,
+  actor: string,
+  now = Date.now(),
+): Incident {
+  const n = clip(name.trim(), 80);
+  if ((inc.roles[role] ?? '') === n) return inc;
+  const roles = { ...inc.roles };
+  if (n) roles[role] = n;
+  else delete roles[role];
+  return sys(
+    { ...inc, roles },
+    'triage',
+    n ? `${ROLE_LABEL[role]}: ${n}.` : `${ROLE_LABEL[role]} unassigned.`,
+    actor,
+    now,
+  );
+}
+
+/** Title, services, impact: plain fields, not logged on every keystroke. */
+export function setFields(
+  inc: Incident,
+  f: Partial<Pick<Incident, 'title' | 'services' | 'impact' | 'workItemId' | 'chatId'>>,
+  now = Date.now(),
+): Incident {
+  return { ...inc, ...f, updatedAt: now };
+}
+
+export function addAction(
+  inc: Incident,
+  a: Partial<Omit<ActionItem, 'id' | 'createdAt'>> & { text: string },
+  now = Date.now(),
+): Incident {
+  const text = clip(a.text.trim(), 500);
+  if (!text) return inc;
+  const item: ActionItem = {
+    id: newId(),
+    text,
+    owner: a.owner?.trim() ?? '',
+    priority: a.priority ?? 'P2',
+    done: a.done ?? false,
+    createdAt: now,
+  };
+  if (a.due) item.due = a.due;
+  if (a.workItemId) item.workItemId = a.workItemId;
+  if (a.link) item.link = a.link;
+  return { ...inc, actions: [...inc.actions, item], updatedAt: now };
+}
+
+export function updateAction(
+  inc: Incident,
+  id: string,
+  patch: Partial<Omit<ActionItem, 'id' | 'createdAt'>>,
+  now = Date.now(),
+): Incident {
+  return {
+    ...inc,
+    updatedAt: now,
+    actions: inc.actions.map((a) => {
+      if (a.id !== id) return a;
+      const next = { ...a, ...patch };
+      if (!next.due) delete next.due;
+      if (!next.workItemId) delete next.workItemId;
+      return next;
+    }),
+  };
+}
+
+export function removeAction(inc: Incident, id: string, now = Date.now()): Incident {
+  return { ...inc, actions: inc.actions.filter((a) => a.id !== id), updatedAt: now };
+}
+
+export function setReview(inc: Incident, patch: Partial<Review>, now = Date.now()): Incident {
+  const review = { ...inc.review, ...patch };
+  // Any change to the text needs a fresh sign-off.
+  if (patch.draft !== undefined && patch.draft !== inc.review.draft && !('reviewedAt' in patch)) {
+    delete review.reviewedAt;
+    delete review.reviewedBy;
+  }
+  return { ...inc, review, updatedAt: now };
+}
+
+/** Keep only the closure fields that apply to its kind, trimmed. */
+function cleanClosure(c: ClosureDraft): Closure {
+  const out: Closure = { kind: c.kind };
+  const reason = c.reason?.trim();
+  if (reason) out.reason = clip(reason, 2000);
+  if (c.kind === 'external') {
+    if (c.externalUrl?.trim()) out.externalUrl = clip(c.externalUrl.trim(), 500);
+    if (c.externalRef?.trim()) out.externalRef = clip(c.externalRef.trim(), 120);
+  }
+  if (c.kind === 'duplicate' && c.duplicateOf) out.duplicateOf = c.duplicateOf;
+  return out;
+}
+
+const CLOSURE_ESCALATION_OUTCOME: Record<ClosureKind, string> = {
+  complete: '',
+  external: 'Released when the incident was closed (review held elsewhere).',
+  'false-positive': 'Released when the incident was closed as a false positive.',
+  duplicate: 'Released when the incident was closed as a duplicate.',
+};
+
+/**
+ * Close the incident. Callers check closeChecklist() first; this only records it.
+ * Closing other than with a full review releases any open escalations, so a
+ * false positive never sits behind a vendor case.
+ */
+export function closeIncident(
+  inc: Incident,
+  actor: string,
+  now = Date.now(),
+  closure: ClosureDraft = { kind: 'complete' },
+  dupRef?: string,
+): Incident {
+  if (inc.closedAt) return inc;
+  const c = cleanClosure(closure);
+  let out: Incident = inc;
+  if (c.kind !== 'complete') {
+    for (const e of escalationsOf(inc).filter((x) => !x.releasedAt)) {
+      out = updateEscalation(
+        out,
+        e.id,
+        { releasedAt: now, outcome: e.outcome || CLOSURE_ESCALATION_OUTCOME[c.kind] },
+        actor,
+        now,
+      );
+    }
+  }
+  const external = [c.externalRef, c.externalUrl].filter(Boolean).join(', ');
+  const text =
+    c.kind === 'false-positive'
+      ? `Incident closed as a false positive: ${c.reason ?? ''}`
+      : c.kind === 'duplicate'
+        ? `Incident closed as a duplicate${dupRef ? ` of ${dupRef}` : ''}.${c.reason ? ` ${c.reason}` : ''}`
+        : c.kind === 'external'
+          ? `Incident closed; after-action review held elsewhere: ${external}.`
+          : 'Incident closed; after-action report complete.';
+  return sys(
+    { ...out, closedAt: now, closedBy: actor || 'Unknown', closure: c },
+    'resolution',
+    text,
+    actor,
+    now,
+  );
+}
+
+export function reopenIncident(inc: Incident, actor: string, now = Date.now()): Incident {
+  if (!inc.closedAt) return inc;
+  const { closedAt: _a, closedBy: _b, closure: _c, ...rest } = inc;
+  return sys(rest, 'triage', 'Incident reopened.', actor, now);
+}
+
+// ---------- Milestones (rules the team owes; schedule in milestoneRules.ts) ----------
+
+/**
+ * Mark a milestone done or skipped. Written as a timeline entry so it is part
+ * of the record; strike the entry to undo it.
+ */
+export function markMilestone(
+  inc: Incident,
+  rule: { id: string; label: string },
+  mark: { action: 'done' | 'waived'; reason?: string; at?: number },
+  actor: string,
+  now = Date.now(),
+): Incident {
+  const reason = mark.reason?.trim() ? clip(mark.reason.trim(), 500) : undefined;
+  if (mark.action === 'waived' && !reason) return inc;
+  const text =
+    mark.action === 'done'
+      ? `Milestone done: ${rule.label}${reason ? ` (${reason})` : ''}.`
+      : `Milestone skipped: ${rule.label}, ${reason}.`;
+  return addEntry(
+    inc,
+    {
+      category: mark.action === 'done' ? 'comms' : 'note',
+      text,
+      at: mark.at,
+      milestone: { ruleId: rule.id, action: mark.action, ...(reason ? { reason } : {}) },
+    },
+    actor,
+    now,
+  );
+}
+
+// ---------- Escalations ----------
+
+export const escalationsOf = (inc: Incident): Escalation[] => inc.escalations ?? [];
+
+export function escalationName(e: Pick<Escalation, 'kind' | 'to' | 'reference'>): string {
+  const kind = e.kind === 'other' ? '' : ` (${ESCALATION_KIND_LABEL[e.kind].toLowerCase()})`;
+  return `${e.to}${kind}${e.reference ? `, ref ${e.reference}` : ''}`;
+}
+
+export type EscalationState = 'waiting' | 'engaged' | 'released';
+export const escalationState = (e: Escalation): EscalationState =>
+  e.releasedAt ? 'released' : e.engagedAt ? 'engaged' : 'waiting';
+
+export function addEscalation(
+  inc: Incident,
+  e: {
+    kind: EscalationKind;
+    to: string;
+    reason?: string;
+    reference?: string;
+    contact?: string;
+    priority?: string;
+    at?: number;
+  },
+  actor: string,
+  now = Date.now(),
+): Incident {
+  const to = clip(e.to.trim(), 120);
+  if (!to) return inc;
+  const at = e.at !== undefined && e.at <= now + 60_000 ? e.at : now;
+  const esc: Escalation = {
+    id: newId(),
+    kind: e.kind,
+    to,
+    reason: clip(e.reason?.trim() ?? '', 1000),
+    by: actor.trim() || 'Unknown',
+    escalatedAt: at,
+  };
+  if (e.reference?.trim()) esc.reference = clip(e.reference.trim(), 80);
+  if (e.contact?.trim()) esc.contact = clip(e.contact.trim(), 200);
+  if (e.priority?.trim()) esc.priority = clip(e.priority.trim(), 20);
+  const details = [
+    esc.priority ? `filed as ${esc.priority}` : '',
+    esc.contact ? `contact ${esc.contact}` : '',
+  ].filter(Boolean);
+  return addEntry(
+    { ...inc, escalations: [...escalationsOf(inc), esc], updatedAt: now },
+    {
+      category: 'escalation',
+      source: 'system',
+      at,
+      text:
+        `Escalated to ${escalationName(esc)}${details.length ? ` (${details.join(', ')})` : ''}.` +
+        (esc.reason ? ` Reason: ${esc.reason}` : ''),
+    },
+    actor,
+    now,
+  );
+}
+
+type EscalationPatch = Partial<
+  Pick<Escalation, 'reference' | 'contact' | 'priority' | 'engagedAt' | 'releasedAt' | 'outcome'>
+>;
+
+/** Update an escalation; engaged/released/reference changes are logged to the timeline. */
+export function updateEscalation(
+  inc: Incident,
+  id: string,
+  patch: EscalationPatch,
+  actor: string,
+  now = Date.now(),
+): Incident {
+  const cur = escalationsOf(inc).find((e) => e.id === id);
+  if (!cur) return inc;
+  const next: Escalation = { ...cur };
+  for (const [k, v] of Object.entries(patch) as [keyof EscalationPatch, unknown][]) {
+    if (v === undefined || v === '') delete next[k];
+    else (next as unknown as Record<string, unknown>)[k] = typeof v === 'string' ? v.trim() : v;
+  }
+  let out: Incident = {
+    ...inc,
+    escalations: escalationsOf(inc).map((e) => (e.id === id ? next : e)),
+    updatedAt: now,
+  };
+  const log = (text: string, at = now) =>
+    (out = addEntry(out, { category: 'escalation', source: 'system', text, at }, actor, now));
+  const name = escalationName(next);
+  if (next.reference !== cur.reference && next.reference) {
+    log(`${next.to}: reference ${next.reference} recorded.`);
+  }
+  if (next.engagedAt !== cur.engagedAt) {
+    log(
+      next.engagedAt
+        ? `${name} engaged, ${formatDuration(next.engagedAt - next.escalatedAt)} after escalation.`
+        : `${name}: engaged time cleared.`,
+      next.engagedAt && !cur.engagedAt ? next.engagedAt : now,
+    );
+  }
+  if (next.releasedAt !== cur.releasedAt) {
+    log(
+      next.releasedAt
+        ? `Escalation to ${name} released.${next.outcome ? ` Outcome: ${next.outcome}` : ''}`
+        : `Escalation to ${name} reopened.`,
+      next.releasedAt && !cur.releasedAt ? next.releasedAt : now,
+    );
+  }
+  return out;
+}
+
+/** Wait between escalating and being engaged, per escalation that was engaged. */
+export function engageTimes(inc: Incident): { escalation: Escalation; wait: number }[] {
+  return escalationsOf(inc)
+    .filter((e) => e.engagedAt !== undefined)
+    .map((e) => ({ escalation: e, wait: e.engagedAt! - e.escalatedAt }));
+}
+
+/**
+ * "/escalate vendor VMware support case 12345" → kind + who. The first word
+ * may name the kind (vendor, tier, team, mgmt/management); otherwise "other".
+ */
+export function parseEscalate(input: string): { kind: EscalationKind; to: string } {
+  const m = /^\s*(vendor|tier|team|mgmt|management|other)\b[\s:]*([\s\S]*)$/i.exec(input);
+  if (!m) return { kind: 'other', to: input.trim() };
+  const w = m[1]!.toLowerCase();
+  const rest = m[2]!.trim();
+  // "Tier 3 storage": the word is part of the name.
+  const to = w === 'tier' && /^\d/.test(rest) ? `${m[1]} ${rest}` : rest;
+  return { kind: (w === 'mgmt' ? 'management' : w) as EscalationKind, to };
+}
+
+/** Has this page already been logged as opened in this incident? */
+export const loggedPage = (inc: Incident, url: string) =>
+  inc.entries.some((e) => e.source === 'system' && e.link?.url === url && /^Opened /.test(e.text));
+
+// ---------- Pages (runbooks used) ----------
+
+export const pagesOf = (inc: Incident): IncidentPage[] => inc.pages ?? [];
+
+export const isPinned = (inc: Incident, url: string) => pagesOf(inc).some((p) => p.url === url);
+
+/** "Opened procedure: X." → kind */
+const OPENED = /^Opened (procedure step|procedure|page): /;
+
+/** Pages opened during the incident (from the timeline), first visit first, without the pinned ones. */
+export function visitedPages(
+  inc: Incident,
+): { url: string; title: string; kind: PageKind; at: number }[] {
+  const seen = new Set(pagesOf(inc).map((p) => p.url));
+  const out: { url: string; title: string; kind: PageKind; at: number }[] = [];
+  for (const e of sortedEntries(inc)) {
+    const m = OPENED.exec(e.text);
+    if (e.source !== 'system' || !e.link || !m || seen.has(e.link.url)) continue;
+    seen.add(e.link.url);
+    out.push({ url: e.link.url, title: e.link.title, kind: m[1] as PageKind, at: e.at });
+  }
+  return out;
+}
+
+export function pinPage(
+  inc: Incident,
+  page: { url: string; title: string; kind: PageKind },
+  actor: string,
+  now = Date.now(),
+): Incident {
+  if (isPinned(inc, page.url)) return inc;
+  const p: IncidentPage = {
+    url: page.url,
+    title: clip(page.title.trim() || page.url, 200),
+    kind: page.kind,
+    pinnedAt: now,
+    pinnedBy: actor.trim() || 'Unknown',
+  };
+  return addEntry(
+    { ...inc, pages: [...pagesOf(inc), p], updatedAt: now },
+    {
+      category: 'triage',
+      source: 'system',
+      text: `Added ${page.kind} to the incident: ${p.title}.`,
+      link: { url: p.url, title: p.title },
+    },
+    actor,
+    now,
+  );
+}
+
+export function unpinPage(inc: Incident, url: string, actor: string, now = Date.now()): Incident {
+  const p = pagesOf(inc).find((x) => x.url === url);
+  if (!p) return inc;
+  return addEntry(
+    { ...inc, pages: pagesOf(inc).filter((x) => x.url !== url), updatedAt: now },
+    {
+      category: 'triage',
+      source: 'system',
+      text: `Removed ${p.kind} from the incident: ${p.title}.`,
+      link: { url: p.url, title: p.title },
+    },
+    actor,
+    now,
+  );
+}
+
+// ---------- Storage ----------
+
+export interface IncidentStorage {
+  loadAll(): Incident[];
+  load(id: string): Incident | undefined;
+  /** False when the browser refused to store it (quota, private mode). */
+  save(inc: Incident): boolean;
+  remove(id: string): void;
+  getActiveId(): string | null;
+  setActiveId(id: string | null): void;
+  getActor(): string;
+  setActor(name: string): void;
+}
+
+function isIncident(v: unknown): v is Incident {
+  const i = v as Incident;
+  return (
+    !!i &&
+    typeof i.id === 'string' &&
+    typeof i.title === 'string' &&
+    Array.isArray(i.entries) &&
+    Array.isArray(i.actions) &&
+    typeof i.milestones === 'object' &&
+    typeof i.review === 'object'
+  );
+}
+
+export function createIncidentStorage(
+  store: Storage | undefined,
+  opts: Pick<IncidentOptions, 'retentionDays'>,
+  now = () => Date.now(),
+): IncidentStorage {
+  const get = (k: string) => {
+    try {
+      return store?.getItem(k) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const set = (k: string, v: string | null): boolean => {
+    try {
+      if (v === null) store?.removeItem(k);
+      else store?.setItem(k, v);
+      return Boolean(store);
+    } catch {
+      return false;
+    }
+  };
+  const read = (k: string): Incident | undefined => {
+    try {
+      const v: unknown = JSON.parse(get(k) ?? 'null');
+      return isIncident(v) ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const keys = () => {
+    const out: string[] = [];
+    try {
+      for (let i = 0; i < (store?.length ?? 0); i++) {
+        const k = store?.key(i);
+        if (k?.startsWith(INCIDENT_PREFIX)) out.push(k);
+      }
+    } catch {
+      /* ignore */
+    }
+    return out;
+  };
+
+  return {
+    loadAll() {
+      const cutoff = now() - opts.retentionDays * DAY;
+      const out: Incident[] = [];
+      for (const k of keys()) {
+        const inc = read(k);
+        if (!inc) continue; // unreadable: leave it alone, never destroy incident data
+        // Only closed incidents expire; an open one is kept however old it is.
+        if (inc.closedAt && inc.updatedAt < cutoff) set(k, null);
+        else out.push(inc);
+      }
+      return out.sort((a, b) => b.createdAt - a.createdAt);
+    },
+    load: (id) => read(INCIDENT_PREFIX + id),
+    save: (inc) => set(INCIDENT_PREFIX + inc.id, JSON.stringify(inc)),
+    remove: (id) => void set(INCIDENT_PREFIX + id, null),
+    getActiveId: () => get(ACTIVE_INCIDENT_KEY),
+    setActiveId: (id) => void set(ACTIVE_INCIDENT_KEY, id),
+    getActor: () => get(ACTOR_KEY) ?? '',
+    setActor: (name) => void set(ACTOR_KEY, name.trim().slice(0, 80) || null),
+  };
+}
+
+/**
+ * Quick-note syntax: an optional category prefix, e.g. "mitigation: restarted vpxd",
+ * "[comms] posted update", "m: …". Without one the note is a plain "note".
+ */
+export function parseNote(
+  input: string,
+  fallback: Category = 'note',
+): { category: Category; text: string } {
+  const m = /^\s*(?:\[([a-z]+)\]|([a-z]+)\s*:)\s*([\s\S]*)$/i.exec(input);
+  const word = (m?.[1] ?? m?.[2] ?? '').toLowerCase();
+  // One letter (d/t/m/c/r/n are all distinct) or three or more letters of a category.
+  const cat =
+    word.length === 1 || word.length >= 3 ? CATEGORIES.find((c) => c.startsWith(word)) : undefined;
+  if (m && cat) return { category: cat, text: (m[3] ?? '').trim() };
+  return { category: fallback, text: input.trim() };
+}

@@ -1,0 +1,45 @@
+{
+  "name": "example-site",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "start": "docusaurus start",
+    "build": "docusaurus build",
+    "serve": "docusaurus serve --port 3000 --no-open",
+    "clear": "docusaurus clear",
+    "typecheck": "tsc --noEmit",
+    "validate:skills": "docusaurus ai-agent:validate",
+    "prestart": "node scripts/expand-procedures.mjs",
+    "prebuild": "node scripts/expand-procedures.mjs",
+    "mock-llm": "node mock-llm/server.mjs",
+    "start:live": "node scripts/live.mjs start",
+    "build:live": "node scripts/live.mjs build"
+  },
+  "dependencies": {
+    "@docusaurus/core": "^3.10.2",
+    "@docusaurus/preset-classic": "^3.10.2",
+    "@mdx-js/react": "^3.1.0",
+    "clsx": "^2.1.1",
+    "docusaurus-plugin-ai-agent": "*",
+    "prism-react-renderer": "^2.4.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@docusaurus/module-type-aliases": "^3.10.2",
+    "@docusaurus/tsconfig": "^3.10.2",
+    "@docusaurus/types": "^3.10.2"
+  },
+  "browserslist": {
+    "production": [
+      ">0.5%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 3 chrome version",
+      "last 3 firefox version",
+      "last 5 safari version"
+    ]
+  }
+}

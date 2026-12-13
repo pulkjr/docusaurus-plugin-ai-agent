@@ -1,0 +1,15 @@
+node_modules/
+lib/
+build/
+.docusaurus/
+.cache-loader/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+npm-debug.log*

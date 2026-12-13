@@ -1,0 +1,5 @@
+# Replace @OWNER with your GitHub user or team.
+*                       @OWNER
+/.github/               @OWNER
+/packages/*/src/client/llm/   @OWNER
+/packages/*/skills/     @OWNER

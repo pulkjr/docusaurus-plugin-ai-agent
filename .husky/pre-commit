@@ -1,0 +1,5 @@
+npx lint-staged
+# Optional local secret scan (install: https://github.com/gitleaks/gitleaks#installing)
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --config .gitleaks.toml --redact --no-banner
+fi

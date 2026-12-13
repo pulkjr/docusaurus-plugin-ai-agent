@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Restart vCenter services | Ops Docs</title>
+    <meta name="description" content="Restart &amp; verify" />
+  </head>
+  <body>
+    <nav class="navbar">NAV</nav>
+    <main>
+      <article>
+        <nav class="theme-doc-breadcrumbs">
+          <ul class="breadcrumbs">
+            <li class="breadcrumbs__item"><a aria-label="Home page">H</a></li>
+            <li class="breadcrumbs__item"><span>Runbooks</span></li>
+            <li class="breadcrumbs__item"><span>Restart</span></li>
+          </ul>
+        </nav>
+        <div class="theme-doc-markdown markdown">
+          <header><h1>Restart vCenter services</h1></header>
+          <p>Use when the client returns <code>503</code>.</p>
+          <h2 class="anchor" id="check-status">
+            Check status<a class="hash-link" href="#check-status">#</a>
+          </h2>
+          <p>Run this:</p>
+          <div class="language-bash codeBlockContainer">
+            <pre
+              class="prism-code"
+            ><code><span class="token-line"><span>service-control --status --all</span>
+<br></span><span class="token-line"><span>echo &quot;done&quot; &amp;&amp; exit</span>
+<br></span></code></pre>
+            <button aria-label="Copy code">copy</button>
+          </div>
+          <h3 id="sub">Sub step</h3>
+          <ul>
+            <li>one</li>
+            <li>two</li>
+          </ul>
+          <h4 id="deep">Deep</h4>
+          <p>deep text</p>
+        </div>
+        <footer class="theme-doc-footer">Edit this page</footer>
+        <nav class="pagination-nav">Next</nav>
+      </article>
+    </main>
+    <script>
+      var x = 1;
+    </script>
+  </body>
+</html>

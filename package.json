@@ -1,0 +1,64 @@
+{
+  "name": "docusaurus-plugin-ai-agent-monorepo",
+  "private": true,
+  "description": "Static, OpenAI-compatible AI agent + local search for Docusaurus v3",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "engines": {
+    "node": ">=20.0"
+  },
+  "scripts": {
+    "build": "npm run build -w docusaurus-plugin-ai-agent && npm run build -w example-site",
+    "build:plugin": "npm run build -w docusaurus-plugin-ai-agent",
+    "start": "npm run start -w example-site",
+    "start:live": "npm run build:plugin && npm run start:live -w example-site",
+    "build:live": "npm run build:plugin && npm run build:live -w example-site",
+    "serve": "npm run serve -w example-site",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "npm run typecheck -w docusaurus-plugin-ai-agent && npm run typecheck -w example-site",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test --grep-invert @a11y",
+    "test:a11y": "playwright test --grep @a11y --output test-results/a11y",
+    "validate:skills": "npm run validate:skills -w example-site",
+    "prepare": "husky || true"
+  },
+  "lint-staged": {
+    "*.{js,jsx,ts,tsx,mjs,cjs,json,md,mdx,css,yml,yaml}": "prettier --write"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "jsdom": "^31.2.0",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "overrides": {
+    "tinypool": "^2.2.0",
+    "websocket-driver": "^0.8.3",
+    "serialize-javascript": "^7.1.5",
+    "uuid": "^11.1.1"
+  }
+}

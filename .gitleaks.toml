@@ -1,0 +1,14 @@
+# gitleaks configuration: default rules + narrow allowlist for known test fixtures.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and placeholders"
+paths = [
+  '''package-lock\.json''',
+]
+regexes = [
+  '''sk-…''',
+  '''sk-abc''',
+  '''test-key''',
+]

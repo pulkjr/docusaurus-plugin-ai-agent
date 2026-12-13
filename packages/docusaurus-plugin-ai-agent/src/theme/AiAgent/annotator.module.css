@@ -1,0 +1,199 @@
+/* Inline procedure notes, drawn inside docs pages. Tokens only, so they follow the site. */
+
+.slot {
+  margin: calc(-1 * var(--ai-agent-space-2)) 0 var(--ai-agent-space-3);
+  font-size: var(--ai-agent-font-sm);
+}
+.slot[data-slot='heading'] {
+  margin-top: 0;
+}
+.muted {
+  color: var(--ai-agent-text-muted);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-1);
+}
+.toolbar[data-compact] :global(button) {
+  height: var(--ai-agent-control-height-sm);
+  padding-inline: var(--ai-agent-space-2);
+}
+/* Heading note buttons only show when you point at or tab into the heading. */
+.toolbar[data-quiet] {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+:global(h2:hover) + [data-ai-agent-notes] .toolbar[data-quiet],
+:global(h3:hover) + [data-ai-agent-notes] .toolbar[data-quiet],
+.slot:hover .toolbar[data-quiet],
+.toolbar[data-quiet]:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .toolbar[data-quiet] {
+    opacity: 1;
+  }
+}
+
+.pageBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ai-agent-space-2);
+  margin-bottom: var(--ai-agent-space-4);
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-3);
+  border: 1px dashed var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-surface);
+  font-size: var(--ai-agent-font-sm);
+}
+.pageBar > .cards,
+.pageBar > .editor {
+  flex-basis: 100%;
+}
+.pageBarLabel {
+  margin-right: auto;
+  color: var(--ai-agent-text-muted);
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-2);
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-3);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-surface);
+  background: var(--ai-agent-surface);
+}
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ai-agent-space-1);
+}
+.kind {
+  height: var(--ai-agent-control-height-sm);
+  padding: 0 var(--ai-agent-space-3);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-pill);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.kind[aria-checked='true'] {
+  border-color: var(--ai-agent-accent);
+  background: color-mix(in srgb, var(--ai-agent-accent) 15%, transparent);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.ctx {
+  overflow: hidden;
+  max-width: 24rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text {
+  width: 100%;
+  padding: var(--ai-agent-space-2);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ifm-background-color);
+  color: inherit;
+  font: inherit;
+  font-size: var(--ai-agent-font-md);
+  resize: vertical;
+}
+.text[data-mono] {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: var(--ai-agent-font-sm);
+}
+.warn {
+  margin: 0;
+  padding: var(--ai-agent-space-1) var(--ai-agent-space-2);
+  border-left: 3px solid var(--ifm-color-warning-dark);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ai-agent-space-2);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-1);
+  font-size: var(--ai-agent-font-sm);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.field > .text {
+  font-weight: var(--ai-agent-weight-regular);
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-2);
+  margin: 0 0 var(--ai-agent-space-2);
+  padding: 0;
+  list-style: none;
+}
+.card {
+  --kind: var(--ifm-color-info-dark);
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-3);
+  border: 1px solid var(--ai-agent-border);
+  border-left: 3px solid var(--kind);
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ai-agent-surface);
+}
+.card[data-kind='output'] {
+  --kind: var(--ifm-color-emphasis-600);
+}
+.card[data-kind='improvement'] {
+  --kind: var(--ifm-color-success-dark);
+}
+.card[data-struck] .output,
+.card[data-struck] .cardText {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ai-agent-space-2);
+}
+.cardKind {
+  font-weight: var(--ai-agent-weight-strong);
+}
+.cardActions {
+  margin-left: auto;
+}
+.cardActions :global(button) {
+  height: var(--ai-agent-control-height-sm);
+}
+.cardText {
+  margin: var(--ai-agent-space-1) 0 0;
+  white-space: pre-wrap;
+}
+.output {
+  max-height: 24rem;
+  margin: var(--ai-agent-space-1) 0 0;
+  padding: var(--ai-agent-space-2);
+  overflow: auto;
+  font-size: var(--ai-agent-font-sm);
+}
+.orphans {
+  margin-top: var(--ai-agent-space-4);
+  padding-top: var(--ai-agent-space-3);
+  border-top: 1px dashed var(--ai-agent-border-strong);
+  font-size: var(--ai-agent-font-sm);
+}
+
+@media print {
+  .toolbar,
+  .pageBar :global(button),
+  .cardActions {
+    display: none !important;
+  }
+}

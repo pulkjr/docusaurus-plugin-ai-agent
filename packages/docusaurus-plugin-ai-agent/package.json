@@ -1,0 +1,71 @@
+{
+  "name": "docusaurus-plugin-ai-agent",
+  "version": "0.1.0",
+  "description": "Docusaurus v3 plugin: borderless navbar search, full search page, and a static OpenAI-compatible AI agent with build-time skills.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src/theme",
+    "skills",
+    "README.md"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "keywords": [
+    "docusaurus",
+    "docusaurus-plugin",
+    "search",
+    "openai",
+    "llm",
+    "agent"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OWNER/docusaurus-plugin-ai-agent.git",
+    "directory": "packages/docusaurus-plugin-ai-agent"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=20.0"
+  },
+  "scripts": {
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@docusaurus/utils-validation": "^3.10.2",
+    "gray-matter": "^4.0.3",
+    "minisearch": "^7.2.0",
+    "node-html-parser": "^9.0.20",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@docusaurus/core": "^3.10.2",
+    "@docusaurus/module-type-aliases": "^3.10.2",
+    "@docusaurus/theme-classic": "^3.10.2",
+    "@docusaurus/theme-common": "^3.10.2",
+    "@docusaurus/types": "^3.10.2"
+  },
+  "peerDependencies": {
+    "@docusaurus/core": "^3.5.0",
+    "@docusaurus/theme-common": "^3.5.0",
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0"
+  }
+}

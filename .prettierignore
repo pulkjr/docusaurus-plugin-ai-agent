@@ -1,0 +1,9 @@
+node_modules
+lib
+build
+coverage
+.docusaurus
+package-lock.json
+test-results
+playwright-report
+CHANGELOG.md

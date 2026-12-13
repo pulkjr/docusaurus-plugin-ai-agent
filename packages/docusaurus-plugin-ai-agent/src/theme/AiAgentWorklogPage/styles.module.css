@@ -1,0 +1,300 @@
+/*
+ * Work log: a day ledger. A fixed time gutter on the left, a rail beside it,
+ * and entries hanging off the rail. Only --ai-agent-* tokens and Infima vars.
+ */
+.page {
+  --wl-gutter: 4.25rem;
+  --wl-rail: 1.25rem;
+  width: 100%;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 2rem var(--ai-agent-space-4) 4rem;
+  font-size: var(--ai-agent-font-md);
+  line-height: var(--ai-agent-leading);
+}
+
+.pageHead {
+  margin-bottom: 2rem;
+}
+.h1 {
+  margin: 0 0 var(--ai-agent-space-2);
+}
+.lede {
+  max-width: 38rem;
+  margin: 0;
+  color: var(--ai-agent-text-muted);
+}
+.h2 {
+  margin: 0;
+  font-size: var(--ai-agent-font-lg);
+  font-weight: var(--ai-agent-weight-strong);
+}
+
+.time {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-text-muted);
+  white-space: nowrap;
+}
+
+/* ---------- In progress ---------- */
+
+.open {
+  margin-bottom: 2.5rem;
+  padding: var(--ai-agent-space-4);
+  border: 1px solid color-mix(in srgb, var(--ai-agent-accent) 35%, var(--ai-agent-border));
+  border-radius: var(--ai-agent-radius-surface);
+  background: color-mix(in srgb, var(--ai-agent-accent) 5%, var(--ai-agent-surface));
+}
+.openList {
+  margin: var(--ai-agent-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.openItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 11rem auto;
+  align-items: center;
+  gap: var(--ai-agent-space-4);
+  padding: var(--ai-agent-space-3) 0;
+}
+.openItem + .openItem {
+  border-top: 1px solid var(--ai-agent-border);
+}
+.openName {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.openName strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.openName a {
+  color: var(--ai-agent-accent-text);
+  font-size: var(--ai-agent-font-sm);
+}
+.openState {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-1);
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-text-muted);
+}
+.progress {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+.progress > span {
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ai-agent-border-strong);
+}
+.progress > span[data-done] {
+  background: var(--ai-agent-accent);
+}
+
+/* ---------- Days ---------- */
+
+.day + .day {
+  margin-top: 2.5rem;
+}
+.dayHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-1) var(--ai-agent-space-3);
+  padding-bottom: var(--ai-agent-space-2);
+  margin-bottom: var(--ai-agent-space-3);
+  border-bottom: 1px solid var(--ai-agent-border-strong);
+}
+.daySummary {
+  flex: 1;
+  margin: 0;
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-text-muted);
+}
+.exportNote {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-text-muted);
+  text-align: right;
+}
+
+.entries {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The rail every entry hangs from. */
+.entries::before {
+  content: '';
+  position: absolute;
+  top: 0.6rem;
+  bottom: 0.6rem;
+  left: calc(var(--wl-gutter) + var(--wl-rail) / 2);
+  width: 2px;
+  background: var(--ai-agent-border);
+}
+
+.entry {
+  position: relative;
+  padding: var(--ai-agent-space-2) 0 var(--ai-agent-space-4);
+}
+.entryHead {
+  display: grid;
+  grid-template-columns: var(--wl-gutter) var(--wl-rail) minmax(0, 1fr) auto;
+  align-items: start;
+}
+.entryHead > .time {
+  padding-top: 0.15rem;
+  color: var(--ifm-font-color-base);
+  font-weight: var(--ai-agent-weight-strong);
+}
+/* Node on the rail for the start of each entry. */
+.entryHead::before {
+  content: '';
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  margin-top: 0.4rem;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--ai-agent-accent);
+  border-radius: 50%;
+  background: var(--ai-agent-surface);
+  position: relative;
+  z-index: 1;
+}
+.entryHead > .time {
+  grid-column: 1;
+  grid-row: 1;
+}
+.entryName {
+  grid-column: 3;
+  min-width: 0;
+  padding-left: var(--ai-agent-space-2);
+}
+.entryName h3 {
+  margin: 0;
+  font-size: var(--ai-agent-font-md);
+  font-weight: var(--ai-agent-weight-strong);
+  line-height: 1.4;
+}
+.entryName p {
+  margin: 0;
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-text-muted);
+}
+.entryActions {
+  grid-column: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--ai-agent-space-1);
+}
+/* Doubled class: outranks IconButton's own :hover rule whatever the load order. */
+.deleteIcon.deleteIcon {
+  color: var(--ai-agent-text-muted);
+}
+.deleteIcon.deleteIcon:hover:not(:disabled) {
+  color: var(--ai-agent-danger-text);
+}
+
+.stepList {
+  margin: var(--ai-agent-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.stepList li {
+  display: grid;
+  grid-template-columns: var(--wl-gutter) var(--wl-rail) minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--ai-agent-control-height-sm);
+  font-size: var(--ai-agent-font-sm);
+}
+.tick {
+  position: relative;
+  z-index: 1;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ai-agent-accent);
+  color: var(--ai-agent-accent-contrast);
+}
+.stepList li > span:last-child {
+  padding-left: var(--ai-agent-space-2);
+}
+.stepNo {
+  color: var(--ai-agent-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.finished {
+  margin: var(--ai-agent-space-1) 0 0 calc(var(--wl-gutter) + var(--wl-rail));
+  padding-left: var(--ai-agent-space-2);
+  font-size: var(--ai-agent-font-sm);
+  font-weight: var(--ai-agent-weight-strong);
+  color: var(--ai-agent-success-text);
+}
+
+.empty {
+  padding: 2rem var(--ai-agent-space-4);
+  border: 1px dashed var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-surface);
+  color: var(--ai-agent-text-muted);
+}
+.empty p {
+  max-width: 34rem;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .page {
+    --wl-gutter: 3.5rem;
+    padding-top: 1.25rem;
+  }
+  .openItem {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .openState {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .openItem > button {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+  .entryHead {
+    grid-template-columns: var(--wl-gutter) var(--wl-rail) minmax(0, 1fr);
+  }
+  .entryActions {
+    grid-column: 3;
+    padding: var(--ai-agent-space-1) 0 0 var(--ai-agent-space-2);
+  }
+}
+
+/* Notes written in the procedure during a run. */
+.runNotes {
+  margin: var(--ai-agent-space-2) 0 0;
+  font-size: var(--ai-agent-font-sm);
+}
+.runNotes > ul {
+  margin: 0 0 var(--ai-agent-space-2);
+  padding: 0;
+  list-style: none;
+}
+.runNotes > ul > li {
+  padding: var(--ai-agent-space-1) 0;
+}
+.runNotes pre {
+  max-height: 12rem;
+  margin: var(--ai-agent-space-1) 0 0;
+  overflow: auto;
+  font-size: var(--ai-agent-font-sm);
+}

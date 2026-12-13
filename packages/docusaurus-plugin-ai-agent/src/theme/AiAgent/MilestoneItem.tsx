@@ -1,0 +1,139 @@
+import React, { useState } from 'react';
+import Link from '@docusaurus/Link';
+import { useAgent } from '../../client/agentStore.js';
+import { useAiConfig } from '../../client/config.js';
+import { incidents } from '../../client/useIncidents.js';
+import type { Incident } from '../../client/incident.js';
+import {
+  DUE_STATE_LABEL,
+  dueText,
+  type MilestoneDue,
+  type MilestoneRule,
+} from '../../client/milestoneRules.js';
+import Button from './Button.js';
+import styles from './styles.module.css';
+
+/**
+ * One milestone that needs doing (navbar dropdown, Milestones tab): what to
+ * do, when it is due, and Mark done / Skip… / the rule's shortcut.
+ */
+export default function MilestoneItem({
+  inc,
+  due,
+  rule,
+  now,
+  onAction,
+}: {
+  inc: Incident;
+  due: MilestoneDue;
+  rule?: MilestoneRule;
+  now: number;
+  /** Called after an action that should close a popup (navigating, opening the chat). */
+  onAction?: () => void;
+}) {
+  const { skills } = useAiConfig();
+  const { aiEnabled, openIncidentChat, setDraft } = useAgent();
+  const [skipping, setSkipping] = useState(false);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const skill = rule?.action?.skill
+    ? skills.find((s) => s.command === rule.action!.skill)
+    : undefined;
+  const href = rule?.action?.href;
+  const reasonId = `ms-reason-${due.ruleId}-${due.n}`;
+
+  const mark = (action: 'done' | 'waived') => {
+    if (action === 'waived' && !reason.trim()) {
+      setError('Say why it is being skipped.');
+      return;
+    }
+    if (!incidents.actor()) {
+      setError('Set your name on the incident first.');
+      return;
+    }
+    const ok = incidents.markMilestone(
+      inc.id,
+      due.ruleId,
+      action,
+      action === 'waived' ? reason : undefined,
+    );
+    if (!ok) {
+      // Keep the form and the reason so nothing typed is lost.
+      setError('Could not record it.');
+      return;
+    }
+    setSkipping(false);
+    setReason('');
+    setError('');
+  };
+
+  return (
+    <li className={styles.msItem} data-state={due.state}>
+      <div className={styles.msHead}>
+        <span className={styles.msBadge} data-state={due.state}>
+          {DUE_STATE_LABEL[due.state]}
+        </span>
+        <span className={styles.msLabel}>{due.label}</span>
+      </div>
+      <p className={styles.msWhen}>{dueText(due, now)}</p>
+      {rule?.description && <p className={styles.msDesc}>{rule.description}</p>}
+      {skipping ? (
+        <form
+          className={styles.msSkip}
+          onSubmit={(e) => {
+            e.preventDefault();
+            mark('waived');
+          }}
+        >
+          <label htmlFor={reasonId} className={styles.visuallyHidden}>
+            Reason for skipping {due.label}
+          </label>
+          <input
+            id={reasonId}
+            className={styles.control}
+            value={reason}
+            placeholder="Why skip it? e.g. leadership is on the bridge"
+            onChange={(e) => setReason(e.target.value)}
+            autoFocus
+            maxLength={500}
+          />
+          <Button type="submit" variant="primary">
+            Skip
+          </Button>
+          <Button variant="ghost" onClick={() => setSkipping(false)}>
+            Cancel
+          </Button>
+        </form>
+      ) : (
+        <div className={styles.msActions}>
+          <Button variant="primary" onClick={() => mark('done')}>
+            Mark done
+          </Button>
+          <Button onClick={() => setSkipping(true)}>Skip…</Button>
+          {skill && aiEnabled && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                openIncidentChat(inc.id);
+                setDraft(`/${skill.command} `);
+                onAction?.();
+              }}
+            >
+              {rule?.action?.label ?? `/${skill.command}`}
+            </Button>
+          )}
+          {href && (
+            <Link className={styles.msLink} to={href} onClick={onAction}>
+              {rule?.action?.label ?? 'Open'}
+            </Link>
+          )}
+        </div>
+      )}
+      {error && (
+        <p className={styles.msError} role="alert">
+          {error}
+        </p>
+      )}
+    </li>
+  );
+}

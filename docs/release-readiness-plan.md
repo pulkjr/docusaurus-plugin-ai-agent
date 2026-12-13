@@ -1,0 +1,355 @@
+# Release readiness plan: docusaurus-plugin-ai-agent
+
+_2026-12-13. From a read-only review by seven personas: SDLC/release, process owner + technical writer, ITIL incident coordinator, security & compliance, on-call admin, platform/hosting, and problem/change/knowledge manager._
+
+## Verdict
+
+**The tool is not ready for production yet. The code itself is in good shape.**
+
+- Lint and typecheck are clean, and all 192 unit tests pass.
+- There is no XSS path. The agent's tools are read-only and local.
+- Supply-chain CI is strong.
+- The incident model (UTC, never-delete, revisions, close gates) is of audit quality.
+
+**What blocks release:**
+
+1. The release pipeline has never run, and its first publish would fail.
+2. Secrets and the API key lack safeguards.
+3. Records exist in only one browser and can be lost.
+4. Operations has no levers: no kill switch, no version stamp, no timeouts.
+5. A few outage-UX traps would make on-call staff give up on the tool.
+
+**Position (decided, D2):** the tool is a **scribe** that helps make the artifacts. The ITSM tool (ServiceNow/ADO) stays the system of record for incidents, changes and problems. That scope keeps 0.1.0 achievable. The org-level items, such as a shared store and SSO identity, go to Phase 3.
+
+**One artifact, every environment (decided, D6):** the same build is deployed everywhere, including air-gapped sites. Everything that varies by environment (LLM endpoint, unlock URL, ITSM link templates, CI list, AI on/off) lives in an **environment file on the IIS/Apache server, outside source control**, with a documented JSON shape. See [Appendix C](#appendix-c-environment-file-ai-agentenvv1). This replaces "endpoint fixed at build".
+
+---
+
+## Decisions needed (owner: you, unless noted)
+
+| #   | Decision                                                                                                                                 | Recommendation                                                                                                                                                                                                                                                                                  | Blocks        |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| D1  | Repo visibility and registry                                                                                                             | **Decided in part.** The repo is public and the remote is set. Whether to publish to public npm is **still open**. Until then, each release attaches a `.tgz` and its SHA-256 to the GitHub release. That works for air-gapped sites and internal mirrors. npm publish is a manual, opt-in job. | Phase 0       |
+| D2  | System of record                                                                                                                         | **Decided.** ITSM is the record. This tool is the scribe that helps make the artifacts.                                                                                                                                                                                                         | —             |
+| D3  | API key storage                                                                                                                          | **Decided.** Keep `localStorage` with no expiry. No per-tab option. Add a **Clear all AI data** button.                                                                                                                                                                                         | A2            |
+| D4  | Navbar search Enter default                                                                                                              | **Decided.** Leave Enter as it is (it asks the agent). The fallback still applies: a failed or slow agent call shows the top keyword hits (C1).                                                                                                                                                 | C1            |
+| D5  | Doc ownership and review front matter                                                                                                    | **Decided.** Add one site-wide documentation owner (`docsOwner`). Each doc may set `owner`, `lastReviewed` and `reviewCadence`, all optional. A doc without its own `owner` falls back to `docsOwner`. Nothing is required, so the build never fails on these fields.                           | E3, E4, P2.9  |
+| D6  | Where environment specifics live                                                                                                         | **Decided.** In a server-side JSON file outside source control, in a documented shape. The artifact is the same in every environment, and some environments are air-gapped. The CI list can live in the same file (Appendix C).                                                                 | B1, B2, F3    |
+| D7  | Change ticket at the start of a run                                                                                                      | **Decided: b, prompt that can be skipped.** Docs with `change: normal` ask for a change ticket when the run starts. "No ticket" is allowed and logged with a reason. Docs with `change: standard` show a badge and do not prompt.                                                               | P2.3          |
+| X1  | **Proxy team**: answer the questions in [Appendix A](#appendix-a-questions-for-the-proxy-team)                                           | —                                                                                                                                                                                                                                                                                               | P1-B, go-live |
+| X2  | **Hosting team**: agree to the requirements in [Appendix B](#appendix-b-requirements-for-the-hosting-team)                               | —                                                                                                                                                                                                                                                                                               | go-live       |
+| X3  | **You**: run a build against a copy of the real docs repo to confirm the `include::` syntax and copy layout                              | —                                                                                                                                                                                                                                                                                               | go-live       |
+| X4  | **Security board**: sign off on the threat model, data-flow diagram (DFD) and data classification. Approve the proxy for this data class | —                                                                                                                                                                                                                                                                                               | go-live       |
+
+---
+
+### D7 explained: change ticket at the start of a run
+
+Many procedures, such as patching an ESXi host or upgrading vCenter, are **changes** under ITIL. Your change process probably requires an approved change ticket (CHG) before work starts. The question is how hard the tool should push for that ticket when someone starts working through such a procedure:
+
+| Option                                   | What the user sees when they tick step 1 or name the run                                                                                                                                                                                                      | Good for                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| **a. Optional field**                    | The run has a "Change #" field they can fill in any time. Nothing prompts.                                                                                                                                                                                    | Minimal friction                                             |
+| **b. Prompt, skippable** _(recommended)_ | Only for docs with `change: normal` front matter, a prompt appears: "Change ticket for this work?" They can enter it or choose "No ticket" (logged with the reason). Docs with `change: standard` show a "Standard change, pre-approved" badge and no prompt. | Change evidence without blocking anyone mid-outage           |
+| **c. Required**                          | Steps cannot be ticked on a `change: normal` doc until a CHG number is entered.                                                                                                                                                                               | Strict change control, but it gets in the way in emergencies |
+
+Whatever the choice, the number lands in the run, the work log, the ADO export and the change-evidence export (P2.1, P2.2). With option b or c, a link to the ticket comes from `links.itsmChange` in the environment file.
+
+## Phase 0: Release plumbing (before any feature work). About 2–3 days
+
+| ID  | Work                                                                                                                                                                                                                                                                                  | Acceptance criteria                                                                                                   | Effort |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------ |
+| 0.1 | Replace the `OWNER` placeholders in `packages/*/package.json:35` and `.github/CODEOWNERS`. Add `ai-skills/`, `skills/`, `src/client/llm/` and `docs/**` to CODEOWNERS.                                                                                                                | `grep -r OWNER package.json .github docs packages/*/package.json` returns nothing.                                    | S      |
+| 0.2 | Apply D1. The release workflow attaches the packed `.tgz` and `SHA256SUMS` (plus the SBOM) to every GitHub release. npm publish becomes a manual `workflow_dispatch` job that is off until you decide, and it is provenance-ready (npm ≥ 11.5). Update `docs/repo-setup.md` to match. | A release produces a `.tgz` and checksum on the GitHub release. No npm publish happens unless the job is run by hand. | S      |
+| 0.3 | Bootstrap release-please: set the manifest to `0.0.0` (or `release-as: 0.1.0`) and add `bump-minor-pre-major`.                                                                                                                                                                        | The first release PR proposes **0.1.0**.                                                                              | S      |
+| 0.4 | Add `LICENSE` to the package `files` list.                                                                                                                                                                                                                                            | `npm pack` contains LICENSE.                                                                                          | S      |
+| 0.5 | Gate the publish job on "CI OK" for the release SHA.                                                                                                                                                                                                                                  | A release commit with failing e2e is not published.                                                                   | S      |
+| 0.6 | Add a packed-tarball consumer test. `npm pack`, then install into fresh Docusaurus **3.5** and **3.latest** sites (not as workspaces), build both, and run the smoke e2e against them.                                                                                                | A CI job exists and is green.                                                                                         | M      |
+| 0.7 | Make peers and engines match what is tested. Declare `theme-classic` as a peer, drop the unused `theme-common`, and set `engines >=22`.                                                                                                                                               | The ranges equal the CI matrix.                                                                                       | S      |
+| 0.8 | Give Playwright a dedicated port, so it never reuses a dev server on :3000.                                                                                                                                                                                                           | `test:e2e` passes while a dev server runs on :3000.                                                                   | S      |
+| 0.9 | Make the first commit, push it, and open a no-op PR.                                                                                                                                                                                                                                  | CI OK, Security OK, PR title and Analyze are all green. Release-please opens its PR.                                  | M      |
+
+---
+
+## Phase 1: Release blockers for v0.1.0. About 3–4 weeks
+
+The work is split into workstreams that can run in parallel. The data-safety work in A must land before D, because D builds on the import and versioning in A.
+
+### A. Data safety and security
+
+| ID  | Work                                                                                                                                                                                                                                                                                                                                                                                                                  | Acceptance criteria                                                                                                                                    | Effort |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| A1  | **Redact secrets at every point where text leaves the browser.** One `maskSecrets()` runs before the LLM call, the report and print, the ADO export, email drafts and chat send. Widen the patterns to cover JWT, `sk-`, `ghp_`, Azure SAS `sig=`, connection strings, `Authorization:`, `-p<pass>` and PEM. The incident output field (`Detail.tsx:117`) and the chat composer warn the same way the annotator does. | A test corpus finds no secret in any outbound payload or file.                                                                                         | M      |
+| A2  | **Key controls (D3).** Add **Clear all AI data**: it wipes every `ai-agent:*` key, offers an export first, and asks to confirm. Re-validate the key on load and on focus. The endpoint must be `https`, except localhost. The key stays in `localStorage` with no expiry.                                                                                                                                             | After clearing, no `ai-agent:*` keys remain. An `http://` endpoint in the environment file is rejected and shown in diagnostics.                       | S      |
+| A3  | **Storage schema.** Namespace keys by `baseUrl`. Give every record a `v` (missing means v0). **Quarantine unparseable records instead of deleting them** (`worklog.ts:283`, `chats.ts:200`). Never purge a closed incident or a change-tagged run that changed after its last export.                                                                                                                                 | v0 and future-version fixtures for incident, run and chat load with no key deleted and unknown fields kept. Two sites on one origin do not share data. | M      |
+| A4  | **Durability.** Call `navigator.storage.persist()` on the first incident or run. While a SEV1/2 incident is open, prompt for an export every N minutes. Warn before "clear" when an incident is open.                                                                                                                                                                                                                 | Unit-tested, plus an e2e test for the prompt.                                                                                                          | S      |
+| A5  | **Import and merge.** Import `ai-agent.incident/v1` and work-log JSON on another browser, merging by entry ID.                                                                                                                                                                                                                                                                                                        | Re-import is a no-op. Conflicts on single-value fields are logged as timeline entries. The timeline is identical after a round trip.                   | M      |
+| A6  | **URL hygiene.** User and model `href`s allow `http(s)` only (CloseOut review link, Markdown). The iframe `src` must be a same-site path. External links in agent answers show the destination host.                                                                                                                                                                                                                  | Unit tests for `javascript:`, `data:` and `//evil` URLs.                                                                                               | S      |
+| A7  | **A CSP that is tested.** Replace the `SECURITY.md:11` example with a policy that works: `frame-ancestors 'self'`, a hash for the color-mode script, `worker-src 'self'`, and `connect-src 'self' <proxy>`.                                                                                                                                                                                                           | e2e runs with that CSP enforced, and no violations appear in the console.                                                                              | S      |
+| A8  | Un-strike keeps the strike history (`incident.ts:714`).                                                                                                                                                                                                                                                                                                                                                               | Strike, un-strike and strike again all appear in the revisions.                                                                                        | S      |
+
+### B. Operability
+
+| ID  | Work                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Acceptance criteria                                                                                                                                              | Effort |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| B1  | **Environment-neutral build.** Strip the `localhost:4010`, `mock-gpt` and example.com fallbacks from production paths. The production build carries no endpoint. Build-time `endpoint` options remain for dev and the mock only. The build fails if an environment file is found under `static/`, so one is never shipped in the artifact.                                                                                                                                                                      | `grep localhost build/` returns nothing for a prod build. The same `build/` folder works with different environment files.                                       | S      |
+| B2  | **Runtime environment file (D6).** At load, fetch `ai-agent.env.json` (`ai-agent.env/v1`, [Appendix C](#appendix-c-environment-file-ai-agentenvv1)) with `no-cache`. Validate it against the shipped JSON Schema. If it is missing or invalid, AI stays off; search, work log and incident pages work; `/about` says why. `ai.enabled:false` doubles as the kill switch. The plugin ships `schemas/ai-agent.env.v1.json`, an example file, and `npx docusaurus-plugin-ai-agent validate-env <file>` for admins. | e2e runs: no file, an invalid file, AI disabled, and a valid file, all against **one** build. Editing the file on the server takes effect on the next page load. | M      |
+| B3  | **Version and diagnostics.** Add an "About" view (and `/about`) showing plugin version, git SHA, build time, index version, endpoint host and the last error, with a **Copy diagnostics** button.                                                                                                                                                                                                                                                                                                               | The key never appears, and a test asserts that.                                                                                                                  | S      |
+| B4  | **Network resilience.** Abort with no first token after 60s. The gap between stream chunks may not exceed 30s. Show elapsed time and Cancel after 20s. Honour `Retry-After` on 429. Retry once with jitter on 5xx or a network error. Queue a question sent mid-run, or show it as an error; never drop it silently (`agentStore.tsx:486`).                                                                                                                                                                     | The mock LLM gains 429, 503, hung-stream and buffered-SSE modes, each with an e2e test.                                                                          | M      |
+| B5  | **Docs freshness.** The indexer keeps the previous N hashed index files (`indexer.ts:143`). The client re-checks `index.json` on focus and every 10 minutes, and shows "Docs updated, reload".                                                                                                                                                                                                                                                                                                                  | An e2e test rebuilds mid-session and the prompt appears. Old files are still served.                                                                             | S      |
+| B6  | **Smoke script.** `scripts/smoke.sh URL` (plus a PowerShell twin for IIS) checks: `index.json` returns 200 with `no-cache`; the hashed files return 200; the environment file is served with `no-cache` and validates; if AI is on, the CORS preflight succeeds and `/models` works.                                                                                                                                                                                                                            | The scripts are documented and run in CI against the preview server. Air-gapped mode skips the proxy checks.                                                     | S      |
+| B7  | **Clear error messages.** An index load failure no longer reports "LLM endpoint / CORS" (`agentStore.tsx:309`).                                                                                                                                                                                                                                                                                                                                                                                                 | Each failure type has its own message, and unit tests cover them.                                                                                                | S      |
+
+### C. Outage usability (on-call)
+
+| ID  | Work                                                                                                                                                                                                                                                                            | Acceptance criteria                                                                                                       | Effort |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------ |
+| C1  | **Search survives an LLM outage (D4: Enter still asks the agent).** When an agent call fails, is locked or stalls past 20s, the banner lists the top keyword hits it already holds (`searchSeed`) as links. When AI is off in the environment file, Enter opens the top result. | With the proxy refused, slow or locked, the top runbook is one click away within 2s. An e2e test covers all three states. | S      |
+| C2  | **Narrow layouts.** The agent, the SEV pill (with milestone state) and the tracker can be reached at 360, 768 and 960px. Today `NavbarItem.tsx:20` returns null in the mobile menu.                                                                                             | e2e and axe pass at all three widths, and the page never scrolls sideways.                                                | M      |
+| C3  | **Onboarding on demand.** The key modal opens only on the first AI use, not on the first visit.                                                                                                                                                                                 | An e2e test confirms that a first visit to a runbook shows no modal.                                                      | S      |
+| C4  | **Day-one help.** Add a `/help` command and a `?` overlay that list every /command, note prefix and hotkey. Ship a "Quick start for on-call" doc with a 60-second tour.                                                                                                         | The overlay is keyboard-reachable and passes axe.                                                                         | S      |
+| C5  | **Annotator clutter.** Put the "Record output / Note / Improve" controls behind one toggle per page. Remembering the state is optional.                                                                                                                                         | At 390px, the first command block is above the fold.                                                                      | S      |
+
+### D. Incident record integrity (scribe-grade)
+
+| ID  | Work                                                                                                                                                                                                                                                                                                      | Acceptance criteria                                                                                            | Effort |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------ |
+| D1  | **Honest metrics.** Impact start and detected time stay unset until someone confirms them (`incident.ts:645,654`).                                                                                                                                                                                        | The AAR and trends show "unconfirmed", not 0, and the close gate asks for both times.                          | S      |
+| D2  | **Milestone integrity.** Compliance uses `recordedAt`, not the backdatable `at` (`milestoneRules.ts:291,327`). Backdated entries are flagged. A status update counts only when its sent text is attached.                                                                                                 | Unit tests cover the backdate and "will post soon" cases.                                                      | S      |
+| D3  | **Audit log.** Record every field change (services, impact, work item, SEV, roles), every action removal and every reopen, with old and new values. Reopen keeps the previous closure. The AAR shows the actor for system entries and adds a "Struck entries" appendix. Each entry stores its UTC offset. | Unit tests cover each change type.                                                                             | M      |
+| D4  | **Separate sign-off.** The person signing off must differ from whoever drafted or last edited the AAR. Otherwise they must give a logged override reason.                                                                                                                                                 | Unit and e2e tests.                                                                                            | S      |
+| D5  | **ITSM cross-references.** Add free-text `itsm: {incident, change[], problem}` refs alongside the ADO ID, plus a "related change? yes/no/unknown" field.                                                                                                                                                  | The refs appear in the AAR and JSON. A full-review close requires the ITSM incident ref and the change answer. | S      |
+| D6  | **Handover bundle.** "Hand over" exports JSON plus a summary of open escalations, overdue milestones and current roles. The incoming IC imports it through A5, and the acknowledgement is logged with both names.                                                                                         | e2e round trip across two browser contexts.                                                                    | M      |
+| D7  | Show timeline rows to the second (HH:MM:SS) in the report, with the recorded-at time on backfilled rows.                                                                                                                                                                                                  | Snapshot test.                                                                                                 | S      |
+
+### E. Writer feedback loop (minimum)
+
+| ID  | Work                                                                                                                                                                                                                                                                                                                                                                                                                             | Acceptance criteria                                                                                           | Effort |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------ |
+| E1  | **Doc revision in the index.** Each `DocPage` gains `sourcePath`, `lastUpdatedAt`, `commit` and `editUrl`. Enable `showLastUpdateTime` and `editUrl` in the example. Agent answers log their cited URLs and the index version.                                                                                                                                                                                                   | The owner email, notes and AAR "procedures used" rows all show the revision.                                  | S      |
+| E2  | **Report a problem on any page.** Readers can flag a heading or step as wrong, outdated, missing or unclear without starting a run or incident. The report is delivered through a configurable template: mailto, a Git issue URL or an ADO work-item URL. A "This answer was wrong" action on agent replies pre-fills the question, the answer and its sources.                                                                  | The report carries the page, anchor, kind, text, masked output, reporter and revision. An e2e test covers it. | M      |
+| E3  | **Owner email that is complete and correctly routed.** For an included step it names the **source file**, not the generated copy. It includes the step deep link, the reporter, an output excerpt and the revision. If no owner address is found, the user is told and nothing is dropped silently (`ownerEmail.ts:99`).                                                                                                         | Unit tests.                                                                                                   | S      |
+| E4  | **Ownership and review (D5).** Add a `docsOwner` site option (an email or alias). The indexer resolves each doc's owner as front matter `owner`, then its procedure's owner, then `docsOwner`. Read the optional `lastReviewed` and `reviewCadence` (e.g. `90d`). The build prints an info summary (docs that rely on the default owner, overdue reviews, unresolved `include::` at `procedure.ts:79`) and never fails on these. | Unit tests cover owner resolution. The owner email always has a recipient.                                    | S      |
+
+### G. Environment services (tools menu)
+
+Each environment has its own vCenter servers, service manager and other tools. A second server-side file, `ai-agent.services.json`, lists them ([Appendix D](#appendix-d-services-file-ai-agentservicesv1)). It uses the same `_env/` folder, cache rules and loader as the environment file (B2), and works with AI on or off.
+
+| ID  | Work                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Acceptance criteria                                                                                       | Effort |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------ |
+| G1  | **Loader and schema.** Fetch `<baseUrl>_env/ai-agent.services.json` (option `servicesFile`) with `no-cache`, and validate it against the shipped `schemas/ai-agent.services.v1.json`. `validate-env` checks both files. Invalid items are skipped and reported in `/about`. The rest still show. URLs must be `http(s)` (A6).                                                                                                                                                                                                                                                                          | Unit tests cover a valid file, a missing file, a bad URL and an unknown icon.                             | S      |
+| G2  | **Navbar icon and dropdown.** Add an "Environment tools" icon next to the agent and tracker icons. Its dropdown lists pinned items first, then each group, with a filter box when there are more than 10 items, and ends with "All services →". Each link opens in a new tab (`target="_blank" rel="noopener noreferrer"`), shows an external-link mark, and says "(opens in new tab)" to screen readers. The dropdown follows the keyboard menu pattern (arrows, Esc, focus return). If the file is missing or empty, the icon is hidden. It is reachable from the mobile menu at narrow widths (C2). | Covered by e2e and the axe pass in light and dark. All styling uses the `--ai-agent-*` tokens and Button. | M      |
+| G3  | **`/services` page.** A dedicated route (option `services.routePath`) with the environment label in the header. It shows groups as sections of cards (icon, name, description, tags, host), filtering by text and tag, and the same new-tab behaviour. If no file is configured, it says "No services are configured for this environment" and points to the deployment doc.                                                                                                                                                                                                                           | e2e and axe pass. A deep link such as `/services?q=vcenter` pre-fills the filter.                         | M      |
+| G4  | **Icons.** Ship a small set of built-in generic icons (`server`, `cluster`, `storage`, `network`, `database`, `ticket`, `monitor`, `chart`, `terminal`, `shield`, `backup`, `book`, `mail`, `link`) as inline SVG that follows the theme. An item may instead name an image under `_env/` (same origin, so it works air-gapped and with CSP `img-src 'self'`). Remote icon URLs are rejected. Unknown or missing icons fall back to `link`.                                                                                                                                                            | Unit tests cover the icon resolution rules.                                                               | S      |
+
+### F. Documentation for go-live
+
+| ID  | Document                                                                                                                                                                                                                                                                                                         | For              | Effort |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------ |
+| F1  | `docs/security/threat-model.md` (STRIDE: key theft, prompt injection, link exfiltration, shared machine), the data-flow diagram, data classification ("what may be pasted"), retention per store, and "local records are working notes, not the system of record"                                                | Security board   | M      |
+| F2  | `docs/operations.md`: deploy, rollback, kill switch, smoke check, FAQs for locked keys and 429s, escalation to the proxy team, service owner, on-call rota                                                                                                                                                       | Platform/support | S      |
+| F3  | `docs/deployment.md`: base URL and subpath, cache headers, CSP (A7), IIS/nginx/Apache examples, atomic deploy, and the **environment file**: its shape (Appendix C), where it goes on IIS and Apache, how to validate it, the **services file** (Appendix D), and the air-gapped setup (AI off, no proxy checks) | Hosting          | S      |
+| F4  | `docs/consuming.md`: install source (internal registry or the release `.tgz` with its SHA-256), `.npmrc` proxy settings, exact pinning, upgrade and rollback, and the breaking-change policy (options, swizzle targets and storage are all public API)                                                           | Your docs site   | S      |
+| F5  | Authoring kit: runbook and procedure templates with full front matter, a style guide (one action per step, verify, rollback, destructive-step callouts), and a PR review checklist                                                                                                                               | Writers          | S      |
+
+**v0.1.0 exit criteria:**
+
+- Phase 0 and all of Phase 1 are done, and D1–D5 are decided.
+- X1–X4 are complete.
+- The smoke check is green on the prod host.
+- A one-week pilot with 3–5 on-call admins on the real docs runs with no blocker found.
+
+---
+
+## Phase 2: v0.2.0, the practices integration. About 3–4 weeks after go-live
+
+| ID    | Work                                                                                                                                                                                                                                                                                                                                                                                              | Acceptance criteria                                                                                                                                                                               | Effort |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| P2.1  | **Change evidence on runs.** Add `Run.change {ref, windowStart, windowEnd, standard}` and `Run.outcome` (success, failed, backed-out or partial; backed-out needs a reason). Add `deviations[]` and tickable rollback steps (from `## Rollback` or front matter). Add `Run.history[]`, which records unticks.                                                                                     | You can set an outcome on an incomplete run. Ticking a rollback step sets the outcome to backed-out. The ADO export gains these as optional fields.                                               | M      |
+| P2.2  | **`ai-agent.change-evidence/v1` export.** Per run, as JSON and markdown, for the CHG record and the PIR. It warns when the actual time falls outside the change window.                                                                                                                                                                                                                           | Golden schema test.                                                                                                                                                                               | M      |
+| P2.3  | **Change ticket prompt (D7 = b).** Add front matter `change: normal\|standard`. On a `normal` doc, naming the run or ticking step 1 asks "Change ticket for this work?". The user can enter a CHG number or choose "No ticket" with a reason, which is logged. A `standard` doc shows a "Standard change, pre-approved" badge and never prompts. The CHG number links through `links.itsmChange`. | e2e covers the prompt on a normal doc, skip with a reason, and no prompt on a standard doc. The CHG number appears in the run, the work log, the ADO export and change evidence.                  | S      |
+| P2.4  | **ITIL incident fields.** Priority as impact × urgency, with a warning when it disagrees with SEV. Detection source. A `cis[]` list with a count. Sites and users. Bridge. Workaround versus permanent fix. A scribe role, and a handover note on role changes.                                                                                                                                   | All the fields appear in the AAR and JSON.                                                                                                                                                        | M      |
+| P2.5  | **Problem linkage.** Add `problemRef` and a `problem` closure kind. Add `review.rootCause`, `knownError` and `workaround` fields, plus a **Generate known-error article** download (`type: known-error`, `status: draft`).                                                                                                                                                                        | The generated file builds in Docusaurus unchanged.                                                                                                                                                | M      |
+| P2.6  | **AI grounding.** Highlight any time, host or number in the AAR draft that is not in the record, before sign-off. Root cause needs a human edit or an explicit accept. In agent answers, label fenced commands whose lines are not in the cited chunks "Not from the docs", and make their copy button ask to confirm.                                                                            | Unit tests with invented values and commands.                                                                                                                                                     | M      |
+| P2.7  | **Search quality.** A `search.synonyms` option (VC, VCSA, vmon, HA, PSOD…). Merge partial matches when there are fewer than 5 all-word hits (`engine.ts:145`).                                                                                                                                                                                                                                    | "VC down" and "vmon" return the right runbook first.                                                                                                                                              | M      |
+| P2.8  | **Scale.** Put `procedureOf` in the manifest so the tracker stops loading chunks (`hooks.ts:15`). Lazy-load the chunks, the chat code and the incident code. Fetch the index only in the worker. Add a 1,500-page synthetic fixture in CI.                                                                                                                                                        | Build under 5 minutes. First chunk at most 1.5 MB gzipped. Search under 300 ms. Main bundle at most 120 KB gzipped over stock Docusaurus. The index is not fetched until search or agent is used. | M      |
+| P2.9  | **Review freshness (D5).** When `lastReviewed + reviewCadence` (or a site-wide default cadence) has passed, show a "may be out of date, last reviewed …, owner …" banner, and have the agent mention it when citing. Optional `status: deprecated\|retired` hides retired docs from the agent.                                                                                                    | e2e covers the banner. A doc without the fields shows no banner.                                                                                                                                  | M      |
+| P2.10 | **`ai-agent.feedback/v1` export** (notes from incidents and runs, grouped by `sourcePath`) and a `scripts/merge-feedback` tool that turns many users' files into one digest per owner.                                                                                                                                                                                                            | Merging two users' exports gives a deduplicated digest.                                                                                                                                           | M      |
+| P2.11 | **Quality gates.** JSON Schemas for every `*/v1` export, with golden-fixture tests. Vitest coverage of at least 80% on `src/client` and `src/node`, with the untested modules covered (useIncidents, useWorklog, useMilestones, saveNote, worker, searchClient, prompts, config, index.ts). Theme files are covered by component tests or listed as covered by e2e.                               | CI enforces both.                                                                                                                                                                                 | M      |
+| P2.12 | **Cross-links.** Runs gain `incidentId`, entries gain `runId`, and `ActionItem.type` is one of problem, doc-fix or change. Improvement notes get a state (sent, accepted, fixed or rejected).                                                                                                                                                                                                     | Unit tests.                                                                                                                                                                                       | S      |
+| P2.13 | A Print procedure view that renders all steps in order with tick boxes.                                                                                                                                                                                                                                                                                                                           | Print snapshot.                                                                                                                                                                                   | M      |
+| P2.14 | **CI picker (D6).** Read `cmdb.items` (or fetch `cmdb.url`) from the environment file. Run labels and incident `cis[]` pick from it, free text still allowed. Exports carry the CI `id`.                                                                                                                                                                                                          | The same CI id appears in the run, the incident and the exports. With no `cmdb` block, everything is free text as today.                                                                          | M      |
+
+---
+
+## Phase 3: Needs an org decision, or is later
+
+- **O1 Shared store:** a live timeline that several people write to, such as SharePoint/ADO wiki or a ServiceNow API behind an approved proxy. Effort: L. Depends on D2.
+- **O2 SSO identity** for actor names, replacing self-typed names. Effort: M.
+- **O3 CI picker** fed from the environment file's `cmdb` block, inline or as a URL on the same server (D6). Shared by run labels, incidents and the ADO export. Moved up to **Phase 2 (P2.14)** now that the source is decided.
+- **O4 Org-wide trends:** recurrence by CI or runbook (3 or more in 30 days), and a KCS reuse metrics export `ai-agent.kcs/v1`, built from pooled exports. Effort: M.
+- **O5 Opt-in local friction log:** zero-result queries, questions per page, skipped steps, sent with the feedback export. Effort: M.
+- **O6 Chat "Resolved it" and "Save as KB draft"**, with the question, the answer and the citations. Effort: S.
+- **O7 Side-by-side runbook and incident-notes view** at half-screen width. Effort: M.
+
+---
+
+## Execution approach
+
+- **Order:**
+  1. Phase 0.
+  2. A3 → A5, which the import and D6 need.
+  3. The rest of A, B, C and E in parallel.
+  4. D after A5.
+  5. F alongside everything, finished before the pilot.
+- **Every PR:**
+  - lint, typecheck, unit, e2e and a11y all green;
+  - new UI states get a case in `e2e/a11y.spec.ts` and use the `--ai-agent-*` tokens;
+  - schema changes are additive, with a `v` bump and fixtures;
+  - Conventional Commit titles.
+- **Release gate:** v0.1.0 is cut only after the pilot. Its release notes call out the "scribe, not system of record" position and the data-handling guidance.
+
+## Appendix A: Questions for the proxy team
+
+1. Is CORS allowed for our exact dev, test and prod origins? Specifically:
+   - `Access-Control-Allow-Origin` set to the origin, not `*`;
+   - `Allow-Methods: GET, POST, OPTIONS`;
+   - `Allow-Headers: Authorization, Content-Type, Accept`;
+   - `Max-Age` of at least 600;
+   - preflight requests that need no auth.
+2. Is auth `Authorization: Bearer <user key>`? What are the key lifetime, rotation and idle lock? What status code and body does a locked key return (for `keyLockedMatcher`)? Is the key ever echoed in an error body?
+3. Is SSE passed through unbuffered (`X-Accel-Buffering: no`, no gzip on `text/event-stream`)? Does SSL inspection buffer it on the client path?
+4. What are the rate limits per key and per model? Is `Retry-After` sent on a 429? What are the idle and upstream timeouts?
+5. Which models support `tools`? Is `/models` scoped to the key? Is there a lightweight key-check path?
+6. What prompt and response data is logged, and for how long? Who can access it? Which data classifications are approved (hostnames, IPs, people's names, incident details)?
+
+## Appendix B: Requirements for the hosting team
+
+- Serve under the `baseUrl`, with a fallback for client routes (`/incident`, `/worklog`, `/chat`, `/search`, `/about`).
+- Cache headers:
+  - `assets/**` and the hashed `ai-agent/*.json` files: `public, max-age=31536000, immutable`;
+  - HTML, `ai-agent/index.json` and `runtime.json`: `no-cache`.
+- Gzip or brotli for `.js` and `.json`. Atomic deploys that keep the previous release's hashed files for at least 24 hours.
+- Use the CSP from A7, with `connect-src` set to self plus the proxy host.
+- On IIS: a `.json` MIME type and trailing-slash rewrites.
+- Ops can edit `runtime.json` without a deploy.
+- Serve the **services file** from the same `_env/` folder (Appendix D), with the same `no-cache` rule.
+- Map the **environment file** into the site at `<baseUrl>_env/ai-agent.env.json`, from a folder **outside** the deploy folder, so deploys never overwrite it (Appendix C). Serve it with `no-cache` and `application/json`.
+
+## Appendix C: Environment file (`ai-agent.env/v1`)
+
+The same build is deployed everywhere. Each web server holds one JSON file with that environment's settings. The file is not in source control, and the build refuses to ship one.
+
+**Where it goes.** The plugin fetches `<baseUrl>_env/ai-agent.env.json`. The path can be changed with the `envFile` plugin option. Map `_env/` to a folder outside the deployed site:
+
+- **IIS:** add a virtual directory `_env` under the site, pointing at, for example, `D:\ai-agent-config\`. In that folder's `web.config`, set `Cache-Control: no-cache` and the `.json` MIME type.
+- **Apache:** `Alias "/docs/_env/" "/etc/ai-agent/"` plus a `<Directory "/etc/ai-agent">` block with `Require all granted` and `Header set Cache-Control "no-cache"`.
+
+**Shape.** Every field is optional except `schema`. Unknown fields are ignored, which keeps later versions additive.
+
+```json
+{
+  "schema": "ai-agent.env/v1",
+  "environment": { "name": "prod-boston", "label": "PROD · Boston", "airGapped": false },
+  "ai": {
+    "enabled": true,
+    "endpoint": "https://llm-proxy.corp.example/v1",
+    "chatModel": "gpt-4.1-mini",
+    "modelAllowlist": ["gpt-4.1-mini", "gpt-4.1"],
+    "embeddingModel": "text-embedding-3-small",
+    "apiKeyCheckPath": "/models",
+    "apiKeyHelpUrl": "/docs/ai-agent/api-key",
+    "apiKeyUnlockUrl": "https://llm-proxy.corp.example/unlock",
+    "message": null
+  },
+  "links": {
+    "itsmIncident": "https://itsm.corp.example/incident/{id}",
+    "itsmChange": "https://itsm.corp.example/change/{id}",
+    "itsmProblem": "https://itsm.corp.example/problem/{id}",
+    "adoWorkItem": "https://ado.corp.example/Ops/_workitems/edit/{id}",
+    "docIssue": "https://github.example/ops/docs/issues/new?title={title}&body={body}"
+  },
+  "cmdb": {
+    "items": [
+      {
+        "id": "CI0012345",
+        "name": "prod-cl01",
+        "type": "vSphere cluster",
+        "service": "Boston VMware"
+      }
+    ],
+    "url": null
+  },
+  "minPluginVersion": "0.1.0"
+}
+```
+
+**Rules:**
+
+- **No secrets.** Anyone who can open the site can read this file. API keys stay in each user's browser.
+- `ai.enabled: false`, or a missing or invalid file, turns every AI feature off. Search, the work log and incidents keep working. This is the kill switch and the air-gapped setting.
+- `ai.message` shows a banner to every user, for example "LLM proxy maintenance until 14:00 UTC".
+- `ai.endpoint` must be `https`, except for localhost.
+- `environment.label` is shown in `/about` and in exports, so records say which environment they came from.
+- `cmdb.url` may point at a larger CI list on the same server instead of using `items` inline.
+- The site's CSP `connect-src` on each server must include that environment's `ai.endpoint` host.
+- `minPluginVersion` lets ops refuse to enable AI on an out-of-date build.
+- Validate a file before deploying it with `npx docusaurus-plugin-ai-agent validate-env ai-agent.env.json`. The JSON Schema ships in the package at `schemas/ai-agent.env.v1.json`.
+
+## Appendix D: Services file (`ai-agent.services/v1`)
+
+This file lists the tools of one environment: vCenter servers, service manager, monitoring, backup consoles and so on. It sits next to the environment file at `<baseUrl>_env/ai-agent.services.json`, outside source control. The path can be changed with the `servicesFile` option.
+
+```json
+{
+  "schema": "ai-agent.services/v1",
+  "title": "Boston environment tools",
+  "groups": [
+    {
+      "id": "virtualization",
+      "name": "Virtualization",
+      "items": [
+        {
+          "id": "vcenter-bos-01",
+          "name": "vCenter BOS-01",
+          "url": "https://vcenter-bos-01.corp.example/ui/",
+          "description": "Prod Boston compute clusters",
+          "icon": "cluster",
+          "tags": ["vmware", "prod"],
+          "pinned": true
+        },
+        {
+          "id": "vcenter-bos-02",
+          "name": "vCenter BOS-02 (DR)",
+          "url": "https://vcenter-bos-02.corp.example/ui/",
+          "icon": "_env/icons/vcenter.svg",
+          "tags": ["vmware", "dr"]
+        }
+      ]
+    },
+    {
+      "id": "itsm",
+      "name": "Service management",
+      "items": [
+        {
+          "id": "service-manager",
+          "name": "Service Manager",
+          "url": "https://itsm.corp.example/",
+          "icon": "ticket",
+          "pinned": true
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Rules:**
+
+- `schema`, `groups[].name`, `items[].id`, `items[].name` and `items[].url` are required. Everything else is optional, and unknown fields are ignored.
+- `id`s are unique and stable. They will let runbooks and incidents refer to a tool by id later, without hard-coding a host.
+- `url` must be `http` or `https`. Links always open in a new tab.
+- `icon` is either a built-in name (G4) or a path under `_env/` on the same server. Remote icon URLs are not allowed.
+- `pinned: true` puts the item at the top of the navbar dropdown. Groups and items keep the order they have in the file.
+- **No secrets** in URLs, such as tokens in query strings. Anyone who can open the site can read this file.
+- Validate the file before deploying it with `npx docusaurus-plugin-ai-agent validate-env ai-agent.services.json`.

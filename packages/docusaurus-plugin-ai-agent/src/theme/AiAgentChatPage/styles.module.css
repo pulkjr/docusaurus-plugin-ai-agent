@@ -1,0 +1,86 @@
+/* Full-page chat: sidebar of chats + active chat. Uses the --ai-agent-* tokens. */
+.page {
+  display: grid;
+  grid-template-columns: 18rem minmax(0, 1fr);
+  gap: var(--ai-agent-space-4);
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--ai-agent-space-4);
+  height: calc(100vh - var(--ifm-navbar-height));
+  min-height: 30rem;
+}
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-2);
+  min-height: 0;
+  overflow-y: auto;
+}
+.sidebarHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ai-agent-space-2);
+  padding-bottom: var(--ai-agent-space-1);
+}
+.sidebarTitle {
+  margin: 0;
+  font-size: var(--ai-agent-font-md);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.sidebarHint {
+  margin: 0;
+  font-size: var(--ai-agent-font-sm);
+  line-height: var(--ai-agent-leading);
+  color: var(--ai-agent-text-muted);
+}
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-2);
+  min-width: 0;
+  min-height: 0;
+}
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--ai-agent-space-3);
+  min-height: var(--ai-agent-control-height);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ai-agent-font-lg);
+  font-weight: var(--ai-agent-weight-strong);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border: 1px solid var(--ai-agent-border);
+  border-radius: var(--ai-agent-radius-surface);
+  background: var(--ai-agent-surface);
+  overflow: hidden;
+}
+@media (max-width: 996px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: var(--ai-agent-space-3);
+  }
+  .sidebar {
+    max-height: 11rem;
+  }
+  .header {
+    flex-wrap: wrap;
+  }
+  .title {
+    flex-basis: 100%;
+  }
+}

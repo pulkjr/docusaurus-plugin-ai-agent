@@ -1,0 +1,188 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const STEP = '/docs/procedures/patch-esxi-host/prechecks';
+
+async function setup(page: Page, path = '/incident') {
+  await page.goto(path);
+  await page.evaluate(() => {
+    localStorage.setItem('ai-agent:onboardingDismissed', '1');
+    localStorage.setItem('ai-agent:actor', 'Ana');
+  });
+  await page.reload();
+  const skip = page.getByRole('button', { name: 'Continue without AI' });
+  if (await skip.isVisible().catch(() => false)) await skip.click();
+}
+
+async function declare(page: Page, title: string) {
+  await page.goto('/incident');
+  await page.getByLabel('Title').fill(title);
+  await page.getByRole('button', { name: 'Declare and start the timeline' }).click();
+  await expect(page.getByRole('tab', { name: 'Timeline' })).toBeVisible();
+}
+
+test.describe('closing an incident', () => {
+  test('false positive: closed with a reason from the header, kept, left out of trends', async ({
+    page,
+  }) => {
+    await setup(page);
+    await declare(page, 'Disk alert on esx01');
+    await page.getByRole('button', { name: 'Close as false positive…' }).click();
+    await expect(page.getByRole('radio', { name: /False positive/ })).toBeChecked();
+    const close = page.getByRole('button', { name: 'Close as false positive', exact: true });
+    await expect(close).toBeDisabled();
+    await expect(page.getByText('To close: 0 of 1 done')).toBeVisible();
+    await page.getByLabel('Why it was a false positive').fill('Sensor fault, disks were fine');
+    await expect(page.getByText('To close: 1 of 1 done')).toBeVisible();
+    await close.click();
+    await page.getByRole('button', { name: 'Yes, close it' }).click();
+    await expect(page.getByText('Closed (false positive)').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible();
+
+    await page.goto('/incident');
+    const closed = page.locator('section', {
+      has: page.getByRole('heading', { name: 'Closed', exact: true }),
+    });
+    await expect(closed.getByText('False positive', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Averages over/ })).toHaveCount(0);
+  });
+
+  test('review held elsewhere: resolved + link is enough, no draft or sign-off', async ({
+    page,
+  }) => {
+    await setup(page);
+    await declare(page, 'Storage latency');
+    await page.getByRole('tab', { name: /After-action report/ }).click();
+    await page.getByRole('radio', { name: /Review done elsewhere/ }).check();
+    await expect(page.getByText('To close: 0 of 2 done')).toBeVisible();
+    await page
+      .locator('section', { has: page.locator('#aar-close') })
+      .getByRole('button', { name: 'Mark resolved now' })
+      .click();
+    await page.getByLabel('Link to the review').fill('https://wiki.example.com/aar/42');
+    await expect(page.getByText('To close: 2 of 2 done')).toBeVisible();
+    await page.getByRole('button', { name: 'Close incident' }).click();
+    await expect(page.getByText('Closed (review held elsewhere)').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'https://wiki.example.com/aar/42' })).toBeVisible();
+  });
+
+  test('full review: the checklist shows every requirement with a way to get to it', async ({
+    page,
+  }) => {
+    await setup(page);
+    await declare(page, 'vCenter down');
+    await page.getByRole('tab', { name: /After-action report/ }).click();
+    await expect(page.getByText('To close: 2 of 7 done')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close incident' })).toBeDisabled();
+    // "Go to" for the impact switches to the timeline tab's impact field.
+    const impactRow = page.getByRole('listitem').filter({ hasText: 'Describe the business' });
+    await impactRow.getByRole('button', { name: 'Go to' }).click();
+    await expect(page.getByRole('tab', { name: 'Timeline' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.getByLabel('Business / customer impact')).toBeVisible();
+  });
+});
+
+test.describe('procedures in an incident', () => {
+  test('pin a step, record output and an improvement inline, review it in the Procedures tab and AAR', async ({
+    page,
+  }) => {
+    await setup(page);
+    await declare(page, 'ESXi patch went wrong');
+
+    await page.goto(STEP);
+    // Pin from the navbar incident pill.
+    await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+    await page.getByRole('button', { name: /^Add this page to INC-/ }).click();
+    await expect(page.getByRole('button', { name: /Added to INC-/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Output under the code block, with the secret warning.
+    await expect(page.getByText(/^Notes go to INC-/)).toBeVisible();
+    await page.getByRole('button', { name: 'Record output', exact: true }).first().click();
+    const out = page.getByLabel('Record output', { exact: true });
+    await out.fill('Name ConnectionState\nesx01 Connected\npassword=hunter2');
+    await expect(page.getByRole('alert')).toContainText('password');
+    await page.getByRole('button', { name: 'Mask it' }).click();
+    await expect(out).toHaveValue(/password=\*\*\*\*/);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const card = page.locator('[data-ai-agent-notes] li').filter({ hasText: 'esx01 Connected' });
+    await expect(card).toBeVisible();
+    await expect(card).not.toContainText('hunter2');
+
+    // A page-level improvement.
+    await page.getByRole('button', { name: 'Suggest an improvement' }).click();
+    await page
+      .getByPlaceholder('What should change in this procedure, and why?')
+      .fill('Say what N+1 means for a 3-host cluster');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Say what N+1 means for a 3-host cluster')).toBeVisible();
+
+    // Still there after a reload, under the same block.
+    await page.reload();
+    await expect(card).toBeVisible();
+
+    // Procedures tab: the page in a frame without the site chrome, with its notes.
+    await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+    await page.getByRole('link', { name: 'Procedures' }).click();
+    await expect(page.getByRole('tab', { name: /Procedures/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(
+      page.getByRole('navigation', { name: 'Procedures in this incident' }),
+    ).toContainText('Pre-checks');
+    const frame = page.frameLocator('iframe[title^="Procedure:"]');
+    await expect(frame.getByText('esx01 Connected')).toBeVisible();
+    await expect(frame.locator('.navbar')).toBeHidden();
+
+    await page.getByRole('button', { name: 'Make follow-up action' }).click();
+    await expect(page.getByRole('button', { name: 'Follow-up action added' })).toBeDisabled();
+
+    // Email the owner (inherited from the procedure's front matter).
+    await page.getByRole('button', { name: 'Email the process owner' }).click();
+    await expect(page.getByRole('textbox', { name: 'To', exact: true })).toHaveValue(
+      'vmware-team@example.com',
+    );
+    const mail = page.getByRole('link', { name: 'Open in mail app' });
+    await expect(mail).toHaveAttribute('href', /^mailto:vmware-team%40example\.com\?subject=/);
+    await page.getByRole('button', { name: 'Mark as sent' }).click();
+    await expect(page.getByText(/sent to owner/).first()).toBeVisible();
+
+    // The AAR lists them, and the output is in its appendix.
+    await page.getByRole('tab', { name: /After-action report/ }).click();
+    await expect(page.getByRole('heading', { name: 'Procedures used' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Action', exact: true })).toHaveValue(
+      /Update procedure “Pre-checks”/,
+    );
+  });
+
+  test('without an incident, notes go to the work log run and its ADO export', async ({ page }) => {
+    await setup(page, STEP);
+    await expect(page.getByText('Notes go to the work log')).toBeVisible();
+    await page.getByRole('button', { name: 'Suggest an improvement' }).click();
+    await page
+      .getByPlaceholder('What should change in this procedure, and why?')
+      .fill('Add the vSAN health check');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Add the vSAN health check')).toBeVisible();
+
+    await page.getByRole('button', { name: /^Steps of Patch an ESXi host/ }).click();
+    const panel = page.getByRole('dialog', { name: /^Steps of Patch an ESXi host/ });
+    await panel.getByLabel(/^Step 1 done/).check({ force: true });
+
+    await page.goto('/worklog');
+    await expect(page.getByText('Add the vSAN health check')).toBeVisible();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Export for ADO' }).click(),
+    ]);
+    const data = JSON.parse(
+      Buffer.concat(await (await download.createReadStream()).toArray()).toString('utf8'),
+    );
+    expect(data.unassigned[0].notes).toEqual([
+      expect.objectContaining({ kind: 'improvement', text: 'Add the vSAN health check', step: 1 }),
+    ]);
+  });
+});

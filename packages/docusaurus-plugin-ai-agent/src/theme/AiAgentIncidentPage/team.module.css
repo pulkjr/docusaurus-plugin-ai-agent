@@ -1,0 +1,254 @@
+/*
+ * Incident team tab: team members on the left, the selected member's
+ * conversation on the right. Only --ai-agent-* tokens and Infima variables.
+ */
+.h2 {
+  margin: 0;
+  font-size: var(--ai-agent-font-lg);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.muted {
+  margin: var(--ai-agent-space-1) 0 0;
+  color: var(--ai-agent-text-muted);
+  font-size: var(--ai-agent-font-sm);
+}
+.error {
+  margin: var(--ai-agent-space-2) 0;
+  color: var(--ai-agent-danger-text);
+  font-size: var(--ai-agent-font-sm);
+}
+.callout {
+  margin: var(--ai-agent-space-3) 0;
+  padding: var(--ai-agent-space-3) var(--ai-agent-space-4);
+  border: 1px solid var(--ai-agent-border);
+  border-left: 3px solid var(--ifm-color-warning-dark);
+  border-radius: var(--ai-agent-radius-control);
+  font-size: var(--ai-agent-font-sm);
+}
+.callout .input {
+  display: inline-block;
+  width: 14rem;
+}
+.input {
+  width: 100%;
+  min-height: var(--ai-agent-control-height);
+  padding: var(--ai-agent-space-1) var(--ai-agent-space-2);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ai-agent-surface);
+  color: inherit;
+  font: inherit;
+}
+.input:focus-visible {
+  outline: 2px solid var(--ai-agent-accent);
+  outline-offset: 1px;
+}
+textarea.input {
+  resize: vertical;
+}
+
+/* Room */
+.team {
+  margin-top: var(--ai-agent-space-4);
+}
+.room {
+  display: grid;
+  grid-template-columns: 17rem minmax(0, 1fr);
+  gap: var(--ai-agent-space-4);
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .room {
+    grid-template-columns: 1fr;
+  }
+}
+.rail {
+  position: sticky;
+  top: calc(var(--ifm-navbar-height) + var(--ai-agent-space-3));
+  padding: var(--ai-agent-space-3);
+  border: 1px solid var(--ai-agent-border);
+  border-radius: var(--ai-agent-radius-surface);
+}
+@media (max-width: 860px) {
+  .rail {
+    position: static;
+  }
+}
+.rail ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rail li + li {
+  margin-top: var(--ai-agent-space-1);
+}
+.railHead {
+  margin: 0 0 var(--ai-agent-space-2);
+  font-size: var(--ai-agent-font-sm);
+  font-weight: var(--ai-agent-weight-strong);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ai-agent-text-muted);
+}
+.member {
+  display: flex;
+  align-items: center;
+  gap: var(--ai-agent-space-2);
+  padding: var(--ai-agent-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ai-agent-radius-control);
+  width: 100%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.member:hover {
+  background: var(--ai-agent-hover);
+  color: inherit;
+  text-decoration: none;
+}
+.member[aria-pressed='true'] {
+  background: var(--ai-agent-selected);
+  border-color: var(--ai-agent-border-strong);
+}
+.member:focus-visible {
+  outline: 2px solid var(--ai-agent-accent);
+  outline-offset: 1px;
+}
+.memberText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.memberName {
+  font-weight: var(--ai-agent-weight-strong);
+}
+.memberRole {
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-text-muted);
+}
+.avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 2px solid var(--ai-agent-border-strong);
+  border-radius: 50%;
+  background: var(--ai-agent-surface);
+  font-size: var(--ai-agent-font-sm);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.avatar[data-persona='coach'] {
+  border-color: var(--ifm-color-warning-dark);
+}
+.avatar[data-persona='sme'] {
+  border-color: var(--ai-agent-accent);
+}
+.avatar[data-persona='comms'] {
+  border-color: var(--ifm-color-success);
+}
+
+.main {
+  min-width: 0;
+}
+.brief {
+  margin-bottom: var(--ai-agent-space-3);
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-3);
+  border: 1px solid var(--ai-agent-border);
+  border-radius: var(--ai-agent-radius-surface);
+  font-size: var(--ai-agent-font-sm);
+}
+.brief summary {
+  cursor: pointer;
+  font-weight: var(--ai-agent-weight-strong);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-1);
+  margin-top: var(--ai-agent-space-2);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-2);
+  margin-top: var(--ai-agent-space-2);
+}
+
+.convo {
+  padding: var(--ai-agent-space-3) var(--ai-agent-space-4);
+  border: 1px solid var(--ai-agent-border);
+  border-radius: var(--ai-agent-radius-surface);
+}
+.convoHead {
+  display: flex;
+  align-items: center;
+  gap: var(--ai-agent-space-3);
+  padding-bottom: var(--ai-agent-space-3);
+  border-bottom: 1px solid var(--ai-agent-border);
+}
+.thread {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.turn {
+  padding: var(--ai-agent-space-3) 0;
+  border-bottom: 1px solid var(--ai-agent-border);
+}
+.question {
+  margin-bottom: var(--ai-agent-space-2);
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-3);
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ai-agent-selected);
+}
+.question p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.who {
+  display: block;
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-text-muted);
+}
+.answer {
+  overflow-wrap: anywhere;
+}
+.starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-2);
+  margin: var(--ai-agent-space-3) 0 var(--ai-agent-space-2);
+}
+.starter {
+  padding: var(--ai-agent-space-1) var(--ai-agent-space-3);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-pill);
+  background: var(--ai-agent-surface);
+  color: inherit;
+  font: inherit;
+  font-size: var(--ai-agent-font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.starter:hover:not(:disabled) {
+  background: var(--ai-agent-hover);
+}
+.starter:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.starter:focus-visible {
+  outline: 2px solid var(--ai-agent-accent);
+  outline-offset: 1px;
+}
+.composer {
+  display: flex;
+  gap: var(--ai-agent-space-2);
+  align-items: flex-end;
+  margin-top: var(--ai-agent-space-2);
+}

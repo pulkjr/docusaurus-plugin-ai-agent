@@ -1,0 +1,98 @@
+/*
+ * Design tokens for the plugin's UI (loaded globally as a client module).
+ * Everything derives from the host's Infima variables, so the agent follows
+ * the site's colours, fonts and dark mode. Sites can override any token:
+ *   :root { --ai-agent-font-md: 1rem; }
+ */
+:root {
+  /* Type: five sizes, two weights. */
+  --ai-agent-font-xs: 0.75rem; /* badges, counts, step numbers (the floor) */
+  --ai-agent-font-sm: 0.8125rem; /* meta, labels, buttons, chips */
+  --ai-agent-font-md: 0.9375rem; /* messages, inputs */
+  --ai-agent-font-lg: 1.125rem; /* page-level titles */
+  --ai-agent-font-xl: 1.5rem; /* metric figures */
+  --ai-agent-weight-regular: 400;
+  --ai-agent-weight-strong: 600;
+  --ai-agent-leading: 1.5;
+
+  /* Space: 4px steps. */
+  --ai-agent-space-1: 0.25rem;
+  --ai-agent-space-2: 0.5rem;
+  --ai-agent-space-3: 0.75rem;
+  --ai-agent-space-4: 1rem;
+
+  /* Shape: controls are tighter than the surfaces that hold them. */
+  --ai-agent-control-height-sm: 1.75rem; /* compact chips, inline actions (>= 24px target) */
+  --ai-agent-control-height: 2rem;
+  --ai-agent-control-height-nav: 2.25rem; /* matches the Infima navbar search */
+  --ai-agent-control-height-lg: 2.5rem; /* only beside a large input */
+  --ai-agent-radius-control: 6px;
+  --ai-agent-radius-surface: 10px;
+  --ai-agent-radius-pill: 999px;
+
+  /* Colour roles. */
+  --ai-agent-surface: var(--ifm-background-surface-color);
+  --ai-agent-border: var(--ifm-color-emphasis-200);
+  --ai-agent-border-strong: var(--ifm-color-emphasis-300);
+  --ai-agent-hover: var(--ifm-color-emphasis-100);
+  --ai-agent-selected: var(--ifm-color-emphasis-200);
+  --ai-agent-text-muted: var(--ifm-color-emphasis-700);
+  --ai-agent-accent: var(--ifm-color-primary); /* fills, borders, focus rings */
+  --ai-agent-accent-text: var(--ifm-color-primary-dark); /* accent-coloured text */
+  --ai-agent-accent-contrast: var(
+    --ifm-font-color-base-inverse
+  ); /* text on an accent fill, as Infima's .button--primary */
+  --ai-agent-danger-strong: var(--ifm-color-danger-darker); /* fill behind white text */
+  /* Status text: >= 4.5:1 on surfaces in both modes (Infima's base shades are not). */
+  --ai-agent-danger-text: var(--ifm-color-danger-darkest);
+  --ai-agent-warning-text: color-mix(in srgb, var(--ifm-color-warning-darkest) 70%, #000);
+  --ai-agent-success-text: var(--ifm-color-success-darkest);
+  --ai-agent-on-strong: #fff;
+  --ai-agent-on-warning: #000;
+  --ai-agent-backdrop: rgb(0 0 0 / 45%);
+}
+
+/* Text roles flip to light shades so they stay >= 4.5:1 on dark surfaces. */
+[data-theme='dark'] {
+  --ai-agent-accent-text: var(--ifm-color-primary-lightest);
+  --ai-agent-danger-text: var(--ifm-color-danger-lightest);
+  --ai-agent-warning-text: var(--ifm-color-warning-light);
+  --ai-agent-success-text: var(--ifm-color-success-lightest);
+}
+
+/* Global layout rules for the navbar search. */
+.navbar__items:has(.ai-agent-search) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.navbar__items > div:has(> .ai-agent-search),
+.navbar__item:has(> .ai-agent-search) {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 900px;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+/* A docs page shown in the incident page's Procedures tab: the page only. */
+html[data-ai-agent-embed] .navbar,
+html[data-ai-agent-embed] .footer,
+html[data-ai-agent-embed] .theme-doc-sidebar-container,
+html[data-ai-agent-embed] .theme-doc-toc-desktop,
+html[data-ai-agent-embed] .theme-doc-toc-mobile,
+html[data-ai-agent-embed] .theme-doc-breadcrumbs,
+html[data-ai-agent-embed] .theme-doc-footer,
+html[data-ai-agent-embed] .pagination-nav,
+html[data-ai-agent-embed] .theme-back-to-top-button,
+html[data-ai-agent-embed] .theme-announcement-bar,
+html[data-ai-agent-embed] [data-ai-agent-chrome] {
+  display: none !important;
+}
+html[data-ai-agent-embed] main > .container {
+  max-width: none;
+  padding-top: var(--ai-agent-space-3);
+}
+html[data-ai-agent-embed] main .row > .col {
+  max-width: 100% !important;
+  flex-basis: 100% !important;
+}
