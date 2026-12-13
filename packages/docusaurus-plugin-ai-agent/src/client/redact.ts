@@ -9,6 +9,8 @@
  * changes nothing.
  */
 
+import { keyStore } from './keyStore.js';
+
 interface SecretPattern {
   label: string;
   re: RegExp;
@@ -117,9 +119,32 @@ export function findSecrets(text: string): string[] {
   return Array.from(out);
 }
 
+/** Shorter keys would mask ordinary words, so they are left to the shape patterns. */
+const MIN_KNOWN_LENGTH = 8;
+
+/**
+ * The key this browser holds, read when masking so a rotated key is picked up at
+ * once. Its exact text and its URL-encoded form become ****, whatever they look
+ * like (a proxy's opaque token matches no pattern below).
+ */
+function maskKnownKey(text: string): string {
+  const key = ((): string | null => {
+    try {
+      return keyStore.getKey()?.trim() ?? null;
+    } catch {
+      return null;
+    }
+  })();
+  if (!key || key.length < MIN_KNOWN_LENGTH) return text;
+  let s = text.split(key).join(STARS);
+  const encoded = encodeURIComponent(key);
+  if (encoded !== key) s = s.split(encoded).join(STARS);
+  return s;
+}
+
 /** Replace what findSecrets finds with ****, keeping the label ("password=****"). */
 export function maskSecrets(text: string): string {
-  let s = text;
+  let s = maskKnownKey(text);
   for (const { re, mask } of SECRET_PATTERNS) {
     re.lastIndex = 0;
     s = s.replace(re, mask as (m: string, ...g: string[]) => string);

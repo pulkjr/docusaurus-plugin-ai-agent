@@ -12,6 +12,7 @@ import {
   normalizeRoute,
   writeIndexFiles,
 } from './node/indexer.js';
+import { buildStamp } from './node/buildStamp.js';
 import { DATA_DIR, PLUGIN_NAME, type ClientConfig, type Skill } from './shared/types.js';
 import { ENV_SCHEMA, type EnvFile } from './shared/envFile.js';
 
@@ -88,6 +89,8 @@ export default function pluginAiAgent(
   const { siteDir, baseUrl, generatedFilesDir, siteConfig } = context;
   const skillsDir = path.resolve(siteDir, options.skills.dir);
   const isDevServer = process.env.NODE_ENV === 'development';
+  // Same for `start` and `build`; neither value depends on the environment.
+  const stamp = buildStamp(siteDir);
 
   // `docusaurus start` has no built HTML, so we approximate the index from
   // markdown sources and serve it through an extra static directory.
@@ -159,6 +162,8 @@ export default function pluginAiAgent(
       const config: ClientConfig = {
         aiEnabled: false,
         pluginVersion: PLUGIN_VERSION,
+        gitSha: stamp.gitSha,
+        builtAt: stamp.builtAt,
         envFileUrl: envFileUrl(baseUrl, options.envFile),
         aboutRoute: joinUrl(baseUrl, options.aboutRoute),
         apiKeyHelpUrl: options.apiKeyHelpUrl,

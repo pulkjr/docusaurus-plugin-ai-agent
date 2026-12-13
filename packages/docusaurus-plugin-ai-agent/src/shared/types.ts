@@ -163,6 +163,10 @@ export interface ClientConfig {
   aiEnabled: boolean;
   /** The plugin's package version, for `/about` and `minPluginVersion`. */
   pluginVersion: string;
+  /** Short git SHA of the site build (`unknown` without git), for `/about`. */
+  gitSha: string;
+  /** When the build ran (ISO 8601), for `/about`. */
+  builtAt: string;
   /** Absolute path of the environment file (`ai-agent.env/v1`). */
   envFileUrl: string;
   /** Route of the About page (environment status). */

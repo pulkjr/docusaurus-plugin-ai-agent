@@ -260,6 +260,27 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'secret-warning-composer', ['main']);
     });
 
+    test('about page: diagnostics with a last error and the copied confirmation', async ({
+      page,
+      context,
+    }, info) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.route('**/v1/chat/completions', (r) =>
+        r.fulfill({ status: 500, json: { error: { message: 'upstream failed' } } }),
+      );
+      await prime(page, '/chat', { key: true });
+      const box = page.getByLabel('Message the docs agent');
+      await box.fill('what is N+1');
+      await box.press('Enter');
+      await expect(page.getByText(/upstream failed/).first()).toBeVisible();
+      await page.goto('/about');
+      await expect(page.getByTestId('diag-error')).toContainText('agent/server');
+      await audit(page, info, 'about-diagnostics', ['main']);
+      await page.getByRole('button', { name: 'Copy diagnostics' }).click();
+      await expect(page.getByTestId('diag-copied')).toHaveText('Diagnostics copied');
+      await audit(page, info, 'about-diagnostics-copied', ['main']);
+    });
+
     test('about page: clear all AI data, confirm with an open incident', async ({ page }, info) => {
       await prime(page, '/incident');
       await declare(page, 'Storage latency');

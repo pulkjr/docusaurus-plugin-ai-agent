@@ -1,3 +1,4 @@
+import { recordError, setIndexVersion } from './diagnostics.js';
 import type { ChunksFile, DocChunk, DocPage, IndexPointer, Manifest } from '../shared/types.js';
 
 export interface DocsData {
@@ -53,13 +54,17 @@ export function loadDocsData(dataPath: string): Promise<DocsData> {
     p = (async () => {
       // The pointer is tiny and must always be fresh; hashed files are immutable.
       const pointer = await getJson<IndexPointer>(`${dataPath}index.json`, { cache: 'no-cache' });
+      setIndexVersion(pointer.version);
       const [manifest, chunks] = await Promise.all([
         getJson<Manifest>(dataPath + pointer.manifest),
         getJson<ChunksFile>(dataPath + pointer.chunks),
       ]);
       return buildDocsData(manifest, chunks);
     })();
-    p.catch(() => cache.delete(dataPath));
+    p.catch((err: unknown) => {
+      cache.delete(dataPath);
+      recordError('index', err, 'load');
+    });
     cache.set(dataPath, p);
   }
   return p;

@@ -49,6 +49,7 @@ import { incidentContext } from './incidentReport.js';
 import { MAX_AGENT_ANSWER, setFields } from './incident.js';
 import { AGENT_TOOL_NAMES, type Skill } from '../shared/types.js';
 import { onSiteStorage } from './siteStorage.js';
+import { recordError } from './diagnostics.js';
 
 /** How often the stored key is re-checked at most (on load and on window focus). */
 const KEY_RECHECK_MS = 5 * 60_000;
@@ -474,7 +475,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           pending: false,
           error: { kind: apiErr.kind, message: apiErr.message },
         }));
-        if (apiErr.kind !== 'aborted') setError(chatId, apiErr);
+        if (apiErr.kind !== 'aborted') {
+          recordError('agent', apiErr);
+          setError(chatId, apiErr);
+        }
       } finally {
         setRunning(chatId, false);
         aborts.current.delete(chatId);
@@ -663,7 +667,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         },
         (err: unknown) => {
           const e = toApiError(err);
-          if (alive && isKeyError(e)) setError(stateRef.current.activeId, e);
+          if (alive && isKeyError(e)) {
+            recordError('agent', e);
+            setError(stateRef.current.activeId, e);
+          }
         },
       );
     };

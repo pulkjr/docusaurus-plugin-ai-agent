@@ -63,3 +63,9 @@
   background: var(--ifm-color-warning-contrast-background);
   color: var(--ifm-color-warning-contrast-foreground);
 }
+.live {
+  margin: 0;
+}
+.actions + p {
+  margin-top: var(--ai-agent-space-3);
+}

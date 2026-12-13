@@ -5,6 +5,7 @@
  * the next page load. Until it has loaded, and whenever it is missing, invalid
  * or unreachable, AI stays off and everything else works.
  */
+import { recordError } from './diagnostics.js';
 import { parseEnvFile, type EnvFile } from '../shared/envFile.js';
 
 export type EnvState =
@@ -22,6 +23,11 @@ const listeners = new Set<() => void>();
 
 function set(next: EnvState) {
   state = next;
+  if (next.status === 'missing')
+    recordError('env', `No environment file at ${next.url}`, 'missing');
+  else if (next.status === 'invalid')
+    recordError('env', `Invalid environment file: ${next.errors.join('; ')}`, 'invalid');
+  else if (next.status === 'error') recordError('env', next.message, 'load');
   for (const l of Array.from(listeners)) l();
 }
 

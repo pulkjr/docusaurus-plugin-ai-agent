@@ -134,6 +134,8 @@ describe('the shipped JSON Schema agrees with parseEnvFile', () => {
 const CONFIG = {
   aiEnabled: false,
   pluginVersion: '0.2.0',
+  gitSha: 'abc123',
+  builtAt: '2026-01-01T00:00:00.000Z',
   envFileUrl: '/_env/ai-agent.env.json',
   aboutRoute: '/about',
   apiKeyCheckPath: '/models',
