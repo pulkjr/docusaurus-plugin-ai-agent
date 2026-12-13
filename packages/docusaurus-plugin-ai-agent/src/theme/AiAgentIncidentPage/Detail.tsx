@@ -40,6 +40,7 @@ import {
   type TimelineEntry,
 } from '../../client/incident.js';
 import SecretWarning from '../AiAgent/SecretWarning.js';
+import SafeLink from '../AiAgent/SafeLink.js';
 import { maskSecrets } from '../../client/redact.js';
 import Button from '../AiAgent/Button.js';
 import Markdown from '../AiAgent/Markdown.js';
@@ -311,7 +312,7 @@ function Entry({ e, inc, actor }: { e: TimelineEntry; inc: Incident; actor: stri
             {e.link && e.source !== 'agent' && (
               <>
                 {' '}
-                <Link to={e.link.url}>{e.link.title}</Link>
+                <SafeLink to={e.link.url}>{e.link.title}</SafeLink>
               </>
             )}
           </p>

@@ -284,5 +284,23 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await entry.getByText('strike history').click();
       await audit(page, info, 'strike-history', ['main']);
     });
+
+    test('URL hygiene: invalid review link, external link host in an answer', async ({
+      page,
+    }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'Cert expiry');
+      await page.getByRole('tab', { name: /After-action report/ }).click();
+      await page.getByRole('radio', { name: /Review done elsewhere/ }).check({ force: true });
+      await page.getByLabel('Link to the review').fill('javascript:alert(1)');
+      await expect(page.getByText('Use an http:// or https:// link.')).toBeVisible();
+      await audit(page, info, 'closeout-bad-url', ['main']);
+      await prime(page, '/chat', { key: true });
+      const box = page.getByLabel('Message the docs agent');
+      await box.fill('vendor KB please [links test]');
+      await box.press('Enter');
+      await expect(page.getByText('(kb.vendor.example)')).toBeVisible();
+      await audit(page, info, 'answer-external-link', ['main']);
+    });
   });
 }

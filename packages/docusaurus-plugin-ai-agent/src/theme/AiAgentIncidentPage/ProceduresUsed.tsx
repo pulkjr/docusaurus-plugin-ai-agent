@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import SafeLink from '../AiAgent/SafeLink.js';
 import { useDocsData } from '../../client/hooks.js';
 import { findPage } from '../../client/data.js';
 import { incidents } from '../../client/useIncidents.js';
@@ -132,7 +133,7 @@ export default function ProceduresUsed({ inc }: { inc: Incident; actor: string }
         used.map((p) => (
           <div key={p.url} className={styles.procBlock}>
             <h3 className={styles.h3}>
-              <a href={p.url}>{p.title}</a>
+              <SafeLink to={p.url}>{p.title}</SafeLink>
               {p.pinned && <span className={styles.kindBadge}>pinned</span>}
             </h3>
             <ProcedureNotes

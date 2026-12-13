@@ -15,6 +15,7 @@ import {
   type Incident,
 } from '../../client/incident.js';
 import Button from '../AiAgent/Button.js';
+import { isHttpUrl } from '../../client/urls.js';
 import styles from './styles.module.css';
 
 const KIND_HINT: Record<ClosureKind, string> = {
@@ -71,7 +72,7 @@ export default function CloseOut({
         {(c.externalUrl || c.externalRef) && (
           <p>
             Review:{' '}
-            {c.externalUrl ? (
+            {isHttpUrl(c.externalUrl) ? (
               <a href={c.externalUrl} target="_blank" rel="noreferrer noopener">
                 {c.externalRef || c.externalUrl}
               </a>
@@ -90,6 +91,7 @@ export default function CloseOut({
     );
   }
 
+  const badUrl = externalUrl.trim() !== '' && !isHttpUrl(externalUrl);
   const draft: ClosureDraft = { kind, reason, externalUrl, externalRef, duplicateOf };
   const checklist = closeChecklist(inc, draft);
   const doneCount = checklist.filter((c) => c.done).length;
@@ -148,7 +150,14 @@ export default function CloseOut({
               value={externalUrl}
               placeholder="https://wiki.example.com/aar/…"
               onChange={(e) => setExternalUrl(e.target.value)}
+              aria-invalid={badUrl || undefined}
+              aria-describedby={badUrl ? 'closeout-url-error' : undefined}
             />
+            {badUrl && (
+              <span id="closeout-url-error" className={styles.error}>
+                Use an http:// or https:// link.
+              </span>
+            )}
           </label>
           <label className={styles.field}>
             Or its ticket / document id

@@ -61,7 +61,7 @@ describe('close-out checklist', () => {
     let inc = fresh();
     expect(closeBlockers(inc, { kind: 'external' })).toEqual([
       'Mark the incident resolved.',
-      'Link the review held elsewhere (URL or ticket id).',
+      'Link the review held elsewhere (an http(s) URL or a ticket id).',
     ]);
     inc = setMilestone(inc, 'resolved', T0 + 30 * MIN, 'Ana', T0 + 30 * MIN);
     expect(closeBlockers(inc, { kind: 'external', externalRef: 'PRB001' })).toEqual([]);

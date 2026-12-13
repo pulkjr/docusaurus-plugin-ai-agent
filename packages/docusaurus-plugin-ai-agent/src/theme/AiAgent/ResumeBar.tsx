@@ -1,5 +1,5 @@
 import React from 'react';
-import Link from '@docusaurus/Link';
+import SafeLink from './SafeLink.js';
 import { useLocation } from '@docusaurus/router';
 import { useAgent } from '../../client/agentStore.js';
 import { samePage } from '../../client/chats.js';
@@ -32,9 +32,9 @@ export default function ResumeBar() {
           </>
         )}
       </span>
-      <Link className={buttonClass('default')} to={place.url}>
+      <SafeLink className={buttonClass('default')} to={place.url}>
         {proc && proc.step > 0 ? `Go to step ${proc.step}` : 'Open page'}
-      </Link>
+      </SafeLink>
     </div>
   );
 }

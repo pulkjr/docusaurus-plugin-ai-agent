@@ -135,6 +135,12 @@ function reply(body) {
       /* not JSON */
     }
   }
+  // e2e (plan A6): an answer with links the client must make safe.
+  if (String(lastUser?.content ?? '').includes('[links test]')) {
+    text =
+      '**[Mock LLM]** See [the vendor KB](https://kb.vendor.example/article/42), ' +
+      '[click me](javascript:alert(1)) and [this](data:text/html,hi).';
+  }
   const words = text.split(/(?<= )/);
   return [
     ...words.map((w, i) => ({

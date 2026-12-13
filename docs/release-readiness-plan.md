@@ -98,7 +98,7 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 | ✅ A3 | **Storage schema.** Namespace keys by `baseUrl`. Give every record a `v` (missing means v0). **Quarantine unparseable records instead of deleting them** (`worklog.ts:283`, `chats.ts:200`). Never purge a closed incident or a change-tagged run that changed after its last export.                                                                                                                                 | v0 and future-version fixtures for incident, run and chat load with no key deleted and unknown fields kept. Two sites on one origin do not share data. | M      |
 | A4    | **Durability.** Call `navigator.storage.persist()` on the first incident or run. While a SEV1/2 incident is open, prompt for an export every N minutes. Warn before "clear" when an incident is open.                                                                                                                                                                                                                 | Unit-tested, plus an e2e test for the prompt.                                                                                                          | S      |
 | A5    | **Import and merge.** Import `ai-agent.incident/v1` and work-log JSON on another browser, merging by entry ID.                                                                                                                                                                                                                                                                                                        | Re-import is a no-op. Conflicts on single-value fields are logged as timeline entries. The timeline is identical after a round trip.                   | M      |
-| A6    | **URL hygiene.** User and model `href`s allow `http(s)` only (CloseOut review link, Markdown). The iframe `src` must be a same-site path. External links in agent answers show the destination host.                                                                                                                                                                                                                  | Unit tests for `javascript:`, `data:` and `//evil` URLs.                                                                                               | S      |
+| ✅ A6 | **URL hygiene.** User and model `href`s allow `http(s)` only (CloseOut review link, Markdown). The iframe `src` must be a same-site path. External links in agent answers show the destination host.                                                                                                                                                                                                                  | Unit tests for `javascript:`, `data:` and `//evil` URLs.                                                                                               | S      |
 | A7    | **A CSP that is tested.** Replace the `SECURITY.md:11` example with a policy that works: `frame-ancestors 'self'`, a hash for the color-mode script, `worker-src 'self'`, and `connect-src 'self' <proxy>`.                                                                                                                                                                                                           | e2e runs with that CSP enforced, and no violations appear in the console.                                                                              | S      |
 | ✅ A8 | Un-strike keeps the strike history (`incident.ts:714`).                                                                                                                                                                                                                                                                                                                                                               | Strike, un-strike and strike again all appear in the revisions.                                                                                        | S      |
 
@@ -131,6 +131,19 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 - The timeline shows a "strike history" disclosure once an entry has more than one event. The AAR's "Struck entries" appendix is still D3.
 - Tests: `test/incident.test.ts` and `test/importMerge.test.ts` (both merge directions, un-strike propagation); `e2e/strike.spec.ts` (strike, restore, strike again, reload, stored `v: 2`); a11y for the open history.
 
+**A6 status (2026-12-13): done.**
+
+- `src/client/urls.ts` provides:
+  - `safeHref`: `http(s)`, `#anchors` and paths only. It rejects every other scheme, including `mailto:`, `data:` and `vbscript:`, plus `javascript:` in any case or with tabs or newlines, any control character, and `//host`, `\\host` and `/\host`.
+  - `isHttpUrl`, `sameSitePath` (for iframes) and `hostOf`.
+- Agent Markdown links go through `safeHref`. An external link says where it goes (`(kb.vendor.example)`) and opens in a new tab. An unsafe link renders as plain text. Images were already off.
+- `SafeLink` replaces `Link` wherever the target comes from a stored record: timeline entry links, procedures used, work-log procedure and step links, and the resume bar.
+- The Procedures tab frames only `sameSitePath` URLs, and its "Open in a new tab" link gets the same check.
+- The "review done elsewhere" URL must be http(s): the input shows an error (`aria-invalid`), `cleanClosure` drops a bad URL, and the close gate requires a real URL or a ticket id.
+- Imports: `sanitizeIncidentUrls` (in `parseIncidentExport`) drops unsafe entry and action links, pinned pages off this site, and a non-http review link. Rendering checks again.
+- The mock LLM gains a `[links test]` mode for e2e.
+- Tests: `test/urls.test.ts` (17 unsafe and 7 safe forms, import sanitizing, close gate); `e2e/urls.spec.ts` (model links, a tampered real export imported in a second browser, the review-link error); a11y for the error and the host label.
+
 **A3 status (2026-12-13): done.**
 
 - `src/client/siteStorage.ts` owns the rules. `siteStorage()` wraps local or session storage so that code keeps using plain `ai-agent:` keys while the stored key is `ai-agent@<baseUrl>:…`. The base URL comes from a client module (`siteInit.ts`, reading `@generated/docusaurus.config`) that runs before render. Un-prefixed keys move once to the first site that loads; the claim is recorded in `ai-agent@:legacyClaimedBy`, and an existing prefixed key is never overwritten.
@@ -146,7 +159,7 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 - A conflict entry's id is `import-<hash(incident id, field, imported value)>`, so re-importing is a no-op and two browsers converge. Timeline order is now (`at`, `recordedAt`, `id`) (`byTime`), so merged copies sort the same way.
 - Run conflicts keep this browser's value and appear in the import summary only. Runs have no timeline, and adding notes would pollute the ADO export.
 - A new incident is imported without its `chatId`, because the chat stays in the original browser.
-- Known limits: clearing a field doesn't propagate. (Un-striking does since A8.) Imported `link.url` values still need A6's URL hygiene.
+- Known limits: clearing a field doesn't propagate. (Un-striking does since A8.) Imported `link.url` values are sanitized since A6.
 - Tests: `test/importMerge.test.ts` (round trip, re-import no-op, both-sides edits, newer-version fields) and `e2e/import.spec.ts` (two browser contexts). The a11y suite covers the import error and success states.
 
 ### B. Operability
@@ -287,21 +300,22 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 
 **Done** (all pushed to `main`; CI, Security, CodeQL and Scorecard are green on each):
 
-| Item          | Commit    | Notes                                                                                                                                                    |
-| ------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 0       | `4a39505` | See "Phase 0 status" above.                                                                                                                              |
-| Node 26 floor | `f6a9bc5` | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                 |
-| A3            | `ac9c50f` | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status". |
-| A5            | `c91cbdb` | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                  |
-| B1/B2         | `9c10659` | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".             |
-| A1            | `d7efbeb` | `src/client/redact.ts`, `src/client/outbound.ts`; every outbound path masked; `SecretWarning`. See "A1 status".                                          |
-| A2            | `a9c7e47` | Clear all AI data and backup on `/about`, key re-check on load/focus. See "A2 status".                                                                   |
-| A8            | `5676c26` | Strike/restore history on timeline entries (`INCIDENT_VERSION` 2); merges carry it. See "A8 status".                                                     |
+| Item          | Commit        | Notes                                                                                                                                                    |
+| ------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 0       | `4a39505`     | See "Phase 0 status" above.                                                                                                                              |
+| Node 26 floor | `f6a9bc5`     | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                 |
+| A3            | `ac9c50f`     | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status". |
+| A5            | `c91cbdb`     | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                  |
+| B1/B2         | `9c10659`     | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".             |
+| A1            | `d7efbeb`     | `src/client/redact.ts`, `src/client/outbound.ts`; every outbound path masked; `SecretWarning`. See "A1 status".                                          |
+| A2            | `a9c7e47`     | Clear all AI data and backup on `/about`, key re-check on load/focus. See "A2 status".                                                                   |
+| A8            | `5676c26`     | Strike/restore history on timeline entries (`INCIDENT_VERSION` 2); merges carry it. See "A8 status".                                                     |
+| A6            | (this commit) | `src/client/urls.ts`, `SafeLink`; model, stored and imported links made safe. See "A6 status".                                                           |
 
 **Next, in order:**
 
 1. **The rest of A:**
-   - A4 (the warn-before-clear part came with A2), A6 and A7. A6 must also cover imported `link.url` values. A7's CSP `connect-src` comes from the environment file's `ai.endpoint` host.
+   - A4 (the warn-before-clear part came with A2) and A7. A7's CSP `connect-src` comes from the environment file's `ai.endpoint` host.
 2. **B3–B7.** B3 extends `/about` (git SHA, build time, index version, last error, Copy diagnostics). B6 can reuse `scripts/serve-build.mjs`.
 3. **C, E and G** in parallel where it makes sense. G1 reuses `envStore`/`parseEnvFile` patterns and the `_env/` mapping in `serve-build.mjs`. D is now unblocked: the D6 handover reuses A5's import and `e2e/import.spec.ts`.
 4. **F (docs)** alongside, finished before the pilot.

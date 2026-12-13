@@ -1360,3 +1360,9 @@ button.incidentPill {
   flex: 1;
   min-width: 0;
 }
+
+/* The destination host after an external link in an agent answer (A6). */
+.linkHost {
+  color: var(--ai-agent-text-muted);
+  font-size: var(--ai-agent-font-sm);
+}

@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import Link from '@docusaurus/Link';
 import { CopyIcon } from './icons.js';
+import { hostOf, safeHref } from '../../client/urls.js';
 import styles from './styles.module.css';
 
 function textOf(node: ReactNode): string {
@@ -48,12 +49,17 @@ function isInternal(href: string): boolean {
 
 const components: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-  a: ({ href, children }) => {
+  a: ({ href: raw, children }) => {
+    // Model output is untrusted (A6): http(s), anchors and site paths only.
+    const href = safeHref(raw);
     if (!href) return <>{children}</>;
     if (isInternal(href)) return <Link to={href}>{children}</Link>;
+    // Say where an external link goes, so a misleading link text can't hide it.
+    const host = hostOf(href);
     return (
       <a href={href} target="_blank" rel="noopener noreferrer nofollow">
-        {children} ↗
+        {children}
+        {host && <span className={styles.linkHost}> ({host})</span>} ↗
       </a>
     );
   },

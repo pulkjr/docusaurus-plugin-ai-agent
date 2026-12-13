@@ -17,6 +17,7 @@
  * An incident that cannot be read is quarantined, never deleted.
  * Pure functions + a thin Storage wrapper: no React, easy to test.
  */
+import { isHttpUrl } from './urls.js';
 import type { MilestoneRule } from './milestoneRules.js';
 import { readRecord, stamp, type Versioned } from './siteStorage.js';
 
@@ -554,8 +555,8 @@ export function closeChecklist(
       resolved();
       add(
         'external',
-        'Link the review held elsewhere (URL or ticket id).',
-        Boolean(closure.externalUrl?.trim() || closure.externalRef?.trim()),
+        'Link the review held elsewhere (an http(s) URL or a ticket id).',
+        isHttpUrl(closure.externalUrl) || Boolean(closure.externalRef?.trim()),
         'aar-close',
       );
       return out;
@@ -887,7 +888,8 @@ function cleanClosure(c: ClosureDraft): Closure {
   const reason = c.reason?.trim();
   if (reason) out.reason = clip(reason, 2000);
   if (c.kind === 'external') {
-    if (c.externalUrl?.trim()) out.externalUrl = clip(c.externalUrl.trim(), 500);
+    // http(s) only (A6): the link is rendered for everyone who opens the record.
+    if (isHttpUrl(c.externalUrl)) out.externalUrl = clip(c.externalUrl!.trim(), 500);
     if (c.externalRef?.trim()) out.externalRef = clip(c.externalRef.trim(), 120);
   }
   if (c.kind === 'duplicate' && c.duplicateOf) out.duplicateOf = c.duplicateOf;

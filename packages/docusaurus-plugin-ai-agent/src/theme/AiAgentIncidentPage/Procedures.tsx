@@ -6,6 +6,7 @@ import { incidentNotes } from '../../client/annotations.js';
 import { proceduresUsed } from '../../client/incidentReport.js';
 import Button from '../AiAgent/Button.js';
 import { ProcedureNotes, notesForProcedure } from './ProceduresUsed.js';
+import { sameSitePath } from '../../client/urls.js';
 import styles from './styles.module.css';
 
 interface Item {
@@ -129,21 +130,28 @@ export default function Procedures({
           <>
             <div className={styles.procHead}>
               <h2 className={styles.h2}>{selected.title}</h2>
-              <a href={selected.url} target="_blank" rel="noreferrer">
-                Open in a new tab
-              </a>
+              {sameSitePath(selected.url) && (
+                <a href={sameSitePath(selected.url)!} target="_blank" rel="noreferrer">
+                  Open in a new tab
+                </a>
+              )}
             </div>
             <p className={styles.muted}>
               {closed
                 ? 'Notes written during the incident are shown in the page.'
                 : 'Record output under a command, or add a note or an improvement where it applies: it goes to this incident.'}
             </p>
-            <iframe
-              key={selected.url}
-              className={styles.procFrame}
-              src={selected.url}
-              title={`Procedure: ${selected.title}`}
-            />
+            {/* Only a page of this site is ever framed (A6). */}
+            {sameSitePath(selected.url) ? (
+              <iframe
+                key={selected.url}
+                className={styles.procFrame}
+                src={sameSitePath(selected.url)!}
+                title={`Procedure: ${selected.title}`}
+              />
+            ) : (
+              <p className={styles.muted}>This procedure is not a page of this site.</p>
+            )}
             <ProcedureNotes
               inc={inc}
               url={selected.url}

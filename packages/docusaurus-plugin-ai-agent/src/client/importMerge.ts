@@ -17,6 +17,7 @@
  * each other's exports end up with the same timeline.
  */
 import { maskSecrets } from './redact.js';
+import { isHttpUrl, safeHref, sameSitePath } from './urls.js';
 import {
   byTime,
   escalationsOf,
@@ -444,7 +445,30 @@ export function parseIncidentExport(text: string): { incident: Incident } | { er
     };
   }
   if (!isIncident(doc.incident)) return { error: 'The incident in the file is incomplete.' };
-  return { incident: doc.incident };
+  return { incident: sanitizeIncidentUrls(doc.incident) };
+}
+
+const safeLink = <T extends { link?: { url: string; title: string } }>(x: T): T => {
+  if (!x.link || safeHref(x.link.url)) return x;
+  const { link: _unsafe, ...rest } = x;
+  return rest as T;
+};
+
+/**
+ * Drops links an imported file could use against whoever opens it (A6):
+ * `javascript:`/`data:` or other-host forms in entry and action links, pinned
+ * pages that are not paths on this site, and a review link that is not http(s).
+ * Rendering checks again; this keeps them out of the stored record.
+ */
+export function sanitizeIncidentUrls(inc: Incident): Incident {
+  const out: Incident = { ...inc, entries: inc.entries.map(safeLink) };
+  if (inc.actions) out.actions = inc.actions.map(safeLink);
+  if (inc.pages) out.pages = inc.pages.filter((p) => sameSitePath(p.url));
+  if (inc.closure?.externalUrl !== undefined && !isHttpUrl(inc.closure.externalUrl)) {
+    const { externalUrl: _unsafe, ...closure } = inc.closure;
+    out.closure = closure;
+  }
+  return out;
 }
 
 // ---------- Work log ----------

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Layout from '@theme/Layout';
 import Head from '@docusaurus/Head';
-import Link from '@docusaurus/Link';
 import { useHistory } from '@docusaurus/router';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import { useAiConfig } from '../../client/config.js';
@@ -12,6 +11,7 @@ import { NOTE_KIND_LABEL, commandLabel, runNotes } from '../../client/annotation
 import { siteStorage } from '../../client/siteStorage.js';
 import { copyText, downloadJson } from '../../client/outbound.js';
 import OwnerEmail from '../AiAgent/OwnerEmail.js';
+import SafeLink from '../AiAgent/SafeLink.js';
 import ImportFile, { type ImportOutcome } from '../AiAgent/ImportFile.js';
 import { parseWorklogExport, worklogExport } from '../../client/importMerge.js';
 import {
@@ -77,7 +77,7 @@ function InProgress({ runs, onResume }: { runs: Run[]; onResume: (r: Run) => voi
             <li key={r.id} className={styles.openItem}>
               <div className={styles.openName}>
                 <strong>{r.label || 'Unnamed run'}</strong>
-                <Link to={r.procedureUrl}>{r.procedureTitle}</Link>
+                <SafeLink to={r.procedureUrl}>{r.procedureTitle}</SafeLink>
               </div>
               <div className={styles.openState}>
                 <Progress run={r} />
@@ -123,7 +123,7 @@ function Entry({
         <div className={styles.entryName}>
           <h3>{run.label || run.procedureTitle}</h3>
           <p>
-            {run.label ? <Link to={run.procedureUrl}>{run.procedureTitle}</Link> : null}
+            {run.label ? <SafeLink to={run.procedureUrl}>{run.procedureTitle}</SafeLink> : null}
             {run.label ? '. ' : ''}
             {entry.started ? 'Started' : 'Continued'}
             {entry.last - entry.first >= 60_000
@@ -171,7 +171,7 @@ function Entry({
               </span>
               <span>
                 <span className={styles.stepNo}>Step {s.step}.</span>{' '}
-                {s.url ? <Link to={s.url}>{s.title}</Link> : s.title}
+                {s.url ? <SafeLink to={s.url}>{s.title}</SafeLink> : s.title}
               </span>
             </li>
           ))}
