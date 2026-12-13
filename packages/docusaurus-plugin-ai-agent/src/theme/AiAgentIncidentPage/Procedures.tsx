@@ -49,7 +49,7 @@ export default function Procedures({
     const vis = visitedPages(inc)
       .filter((v) => !items.has(v.url))
       .map((v) => ({ url: v.url, title: v.title, kind: v.kind, pinned: false, visited: true }));
-    return { kept: [...items.values()], visited: vis };
+    return { kept: Array.from(items.values()), visited: vis };
   }, [inc]);
 
   const all = [...kept, ...visited];

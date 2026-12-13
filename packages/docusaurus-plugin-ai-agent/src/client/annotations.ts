@@ -145,7 +145,7 @@ export function findSecrets(text: string): string[] {
     re.lastIndex = 0;
     if (re.test(text)) out.add(label);
   }
-  return [...out];
+  return Array.from(out);
 }
 
 /** Replace what findSecrets found with ****, keeping the label ("password=****"). */

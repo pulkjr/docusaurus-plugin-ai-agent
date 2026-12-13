@@ -170,7 +170,7 @@ export class SearchEngine {
         };
         byPage.set(page.id, hit);
       }
-      hit.terms = [...new Set([...hit.terms, ...r.terms])];
+      hit.terms = Array.from(new Set([...hit.terms, ...r.terms]));
       if (hit.hits.length < 3) {
         hit.hits.push({
           chunkId: chunk.id,
@@ -187,7 +187,7 @@ export class SearchEngine {
         });
       }
     }
-    const pages = [...byPage.values()].sort((a, b) => b.score - a.score);
+    const pages = Array.from(byPage.values()).sort((a, b) => b.score - a.score);
     return {
       query: q,
       total: pages.length,

@@ -336,7 +336,7 @@ export function proceduresUsed(inc: Incident): ProcedureUse[] {
     }
     u.notes.push(e as ProcedureUse['notes'][number]);
   }
-  return [...byUrl.values()];
+  return Array.from(byUrl.values());
 }
 
 function proceduresSection(inc: Incident, L: string[]) {
@@ -373,7 +373,7 @@ function proceduresSection(inc: Incident, L: string[]) {
 
 /** Longest run of backticks in s, plus one (at least 3), so output can't close its fence. */
 const fenceFor = (s: string) =>
-  '`'.repeat(Math.max(3, ...[...s.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  '`'.repeat(Math.max(3, ...Array.from(s.matchAll(/`+/g)).map((m) => m[0].length + 1)));
 
 function outputAppendix(inc: Incident, L: string[]) {
   const outs = sortedEntries(inc).filter(

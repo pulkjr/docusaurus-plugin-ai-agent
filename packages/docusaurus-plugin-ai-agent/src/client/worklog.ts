@@ -158,11 +158,11 @@ export function groupByDay(runs: Run[]): Day[] {
       });
     }
   }
-  return [...days.entries()]
+  return Array.from(days.entries())
     .sort((a, b) => b[0] - a[0])
     .map(([start, m]) => ({
       start,
-      entries: [...m.values()]
+      entries: Array.from(m.values())
         .map((e) => ({ ...e, steps: e.steps.sort((a, b) => a.at - b.at) }))
         .sort((a, b) => a.first - b.first),
     }));

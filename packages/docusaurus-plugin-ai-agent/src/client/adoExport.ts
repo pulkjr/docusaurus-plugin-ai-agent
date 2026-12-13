@@ -293,7 +293,7 @@ export function dayExport(day: Day, opts: DayExportOptions): AdoDayExport {
     else byItem.set(id, [...(byItem.get(id) ?? []), e]);
   }
 
-  const workItems = [...byItem.entries()].map(([id, entries]): AdoWorkItem => {
+  const workItems = Array.from(byItem.entries()).map(([id, entries]): AdoWorkItem => {
     const runs = entries.map((e) => toAdoRun(e, opts.siteUrl, day.start, opts.includeOutput));
     const all = opts.allRuns.filter((r) => r.workItemId === id);
     const closed =
