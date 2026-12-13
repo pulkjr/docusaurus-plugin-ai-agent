@@ -392,6 +392,7 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
    - `Allow-Methods: GET, POST, OPTIONS`;
    - `Allow-Headers: Authorization, Content-Type, Accept`;
    - `Max-Age` of at least 600;
+   - `Expose-Headers: Retry-After` (B4: without it the browser can't read `Retry-After`, so the client falls back to a 2–5s wait);
    - preflight requests that need no auth.
 2. Is auth `Authorization: Bearer <user key>`? What are the key lifetime, rotation and idle lock? What status code and body does a locked key return (for `keyLockedMatcher`)? Is the key ever echoed in an error body?
 3. Is SSE passed through unbuffered (`X-Accel-Buffering: no`, no gzip on `text/event-stream`)? Does SSL inspection buffer it on the client path?
