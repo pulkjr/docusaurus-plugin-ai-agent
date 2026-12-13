@@ -133,7 +133,7 @@ export const DEFAULT_OPTIONS: Omit<PluginOptions, 'id'> = {
   envFile: DEFAULT_ENV_FILE,
   aboutRoute: '/about',
   apiKeyCheckPath: '/models',
-  onboarding: 'first-visit',
+  onboarding: 'on-demand',
   keyLockedMatcher: { statuses: [401, 403, 423], messagePattern: 'lock' },
   chatPageRoute: '/chat',
   maxToolRounds: 6,

@@ -75,6 +75,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     test('onboarding dialog', async ({ page }, info) => {
       await page.goto('/docs/intro');
+      await page.getByRole('combobox', { name: 'Search the docs' }).fill('datastore');
+      await page.getByRole('combobox', { name: 'Search the docs' }).press('Control+Enter');
       await expect(page.getByRole('dialog', { name: 'Enable the docs agent' })).toBeVisible();
       await audit(page, info, 'onboarding', ['dialog[open]']);
     });
@@ -368,6 +370,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.clock.fastForward('00:45');
       await expect(page.getByRole('alert').filter({ hasText: 'stopped responding' })).toBeVisible();
       await audit(page, info, 'run-timeout-banner', ['main']);
+    });
+
+    test('slow answer and the timeout error, with the top keyword matches', async ({
+      page,
+    }, info) => {
+      const id = nonce();
+      await openChat(page);
+      await ask(page, `[hang first] ${id} datastore full`);
+      await waitForRequests(page, id, 1);
+      await page.clock.fastForward('00:22');
+      const status = page.getByTestId('run-status');
+      await expect(status).toContainText('Top matches from the docs');
+      await expect(status.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible();
+      await audit(page, info, 'run-slow-with-hits', ['main']);
+      await page.clock.fastForward('00:45');
+      const banner = page.getByRole('alert').filter({ hasText: 'stopped responding' });
+      await expect(banner).toContainText('Top matches from the docs');
+      await audit(page, info, 'error-banner-with-hits', ['main']);
     });
 
     test('rate-limit countdown and the queued-question chip', async ({ page }, info) => {

@@ -2,11 +2,13 @@ import { expect, test, type Page } from '@playwright/test';
 
 const MOCK = 'http://localhost:4010';
 
-async function dismissOnboarding(page: Page) {
-  await page.getByRole('button', { name: 'Continue without AI' }).click();
-}
-
+/** Onboarding is on demand (plan C3): open the key dialog from the empty agent panel. */
 async function saveKey(page: Page, key: string) {
+  const empty = page.getByRole('button', { name: 'Add your API key to enable the agent' });
+  if (!(await page.getByRole('dialog', { name: 'Enable the docs agent' }).isVisible())) {
+    await page.getByRole('button', { name: 'Open docs agent' }).click();
+    await empty.click();
+  }
   const dialog = page.getByRole('dialog', { name: /API key|Enable the docs agent/ });
   await dialog.getByLabel('API key').fill(key);
   await dialog.getByRole('button', { name: 'Save key' }).click();
@@ -17,10 +19,13 @@ test.describe('search (no API key)', () => {
     page,
   }) => {
     await page.goto('/');
-    await dismissOnboarding(page);
     const input = page.getByRole('combobox', { name: 'Search the docs' });
-    await page.keyboard.press('Control+k');
-    await expect(input).toBeFocused();
+    // Wait for hydration (the hotkey listener is attached then).
+    await expect(page.getByRole('button', { name: 'Open docs agent' })).toBeVisible();
+    await expect(async () => {
+      await page.keyboard.press('Control+k');
+      await expect(input).toBeFocused({ timeout: 500 });
+    }).toPass();
     await input.fill('vpxd');
     const list = page.getByRole('listbox', { name: 'Search results' });
     await expect(list.getByRole('option', { name: /Restart vCenter services/ })).toBeVisible();
@@ -35,7 +40,6 @@ test.describe('search (no API key)', () => {
 
   test('Enter opens the top result when no key is saved', async ({ page }) => {
     await page.goto('/');
-    await dismissOnboarding(page);
     const input = page.getByRole('combobox', { name: 'Search the docs' });
     await input.fill('datastore full');
     await expect(page.getByRole('option', { name: /Datastore full/ })).toBeVisible();
@@ -45,7 +49,6 @@ test.describe('search (no API key)', () => {
 
   test('search fills the navbar width', async ({ page }) => {
     await page.goto('/');
-    await dismissOnboarding(page);
     const box = await page.locator('.ai-agent-search').boundingBox();
     const nav = await page.locator('nav.navbar').boundingBox();
     expect(box!.width).toBeGreaterThan(nav!.width * 0.4);
@@ -53,18 +56,10 @@ test.describe('search (no API key)', () => {
 });
 
 test.describe('onboarding and key handling', () => {
-  test('modal shows on first visit only', async ({ page }) => {
-    await page.goto('/');
-    await expect(page.getByRole('dialog', { name: 'Enable the docs agent' })).toBeVisible();
-    await dismissOnboarding(page);
-    await page.reload();
-    await expect(page.getByRole('dialog')).toBeHidden();
-  });
-
   test('ask the agent: tool call, grounded answer with citation', async ({ page }) => {
     await page.goto('/docs/runbooks/vcenter/restart-vcenter-services');
     await saveKey(page, 'test-key');
-    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Enable the docs agent' })).toBeHidden();
     // Key persists across reloads (no expiry).
     await page.reload();
     await expect(page.getByRole('dialog')).toBeHidden();
@@ -86,9 +81,12 @@ test.describe('onboarding and key handling', () => {
     await page.goto('/');
     await saveKey(page, key);
     await expect(page.getByText(/currently locked/)).toBeVisible();
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page
+      .getByRole('dialog', { name: /Manage your API key/ })
+      .getByRole('button', { name: 'Close' })
+      .click();
 
-    await page.getByRole('button', { name: 'Open docs agent' }).click();
+    // saveKey left the agent panel open.
     const panel = page.getByRole('dialog', { name: 'Docs agent' });
     await panel.getByLabel('Message the docs agent').fill('datastore full');
     await panel.getByLabel('Message the docs agent').press('Enter');
@@ -336,7 +334,6 @@ test.describe('multiple chats', () => {
 test.describe('work log', () => {
   test('ties a run to a work item and exports the day for ADO', async ({ page }) => {
     await page.goto('/docs/procedures/patch-esxi-host/');
-    await dismissOnboarding(page);
     await page.getByRole('button', { name: /^Steps of Patch an ESXi host/ }).click();
     const panel = page.getByRole('dialog', { name: /^Steps of Patch an ESXi host/ });
     await panel.getByLabel('Working on').fill('Prod Boston VMware cluster');
@@ -577,7 +574,6 @@ test.describe('incident mode', () => {
     await page.goto('/incident');
     await page.evaluate(() => localStorage.setItem('ai-agent@/:actor', 'Ana'));
     await page.reload();
-    await dismissOnboarding(page);
     await page.getByLabel('Title').fill('Array failover');
     await page.getByRole('button', { name: 'Declare and start the timeline' }).click();
     await expect(page.getByRole('tab', { name: 'Timeline' })).toBeVisible();

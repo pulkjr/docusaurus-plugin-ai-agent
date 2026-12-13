@@ -3,6 +3,7 @@ import { useAgent, useRunClock } from '../../client/agentStore.js';
 import { focusComposer } from '../../client/focus.js';
 import { formatElapsed } from '../../client/llm/resilience.js';
 import Button from './Button.js';
+import FallbackHits from './FallbackHits.js';
 import styles from './styles.module.css';
 
 /**
@@ -32,11 +33,14 @@ export default function RunStatus() {
       )}
       {(limited || (running && slow)) && (
         <div className={styles.runStatus} data-testid="run-status">
-          <span className={styles.runStatusText}>
-            {limited
-              ? `Rate limited — retrying in ${secondsLeft ?? 0}s`
-              : `${answering ? 'Still answering…' : 'Waiting for the LLM…'} ${formatElapsed(elapsedMs)}`}
-          </span>
+          <div className={styles.runStatusBody}>
+            <span className={styles.runStatusText}>
+              {limited
+                ? `Rate limited — retrying in ${secondsLeft ?? 0}s`
+                : `${answering ? 'Still answering…' : 'Waiting for the LLM…'} ${formatElapsed(elapsedMs)}`}
+            </span>
+            {!limited && <FallbackHits />}
+          </div>
           <Button
             onClick={(e) => {
               stop();

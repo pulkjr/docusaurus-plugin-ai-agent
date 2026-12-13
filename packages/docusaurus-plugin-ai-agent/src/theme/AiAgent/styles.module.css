@@ -544,6 +544,40 @@
   flex: 1;
   font-variant-numeric: tabular-nums;
 }
+.runStatusBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ai-agent-space-2);
+  min-width: 0;
+}
+
+/* Top keyword matches shown during an outage (plan C1). */
+.fallbackHits {
+  margin-top: var(--ai-agent-space-2);
+}
+.fallbackHitsTitle {
+  margin: 0 0 var(--ai-agent-space-1);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.fallbackHitsList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fallbackHitsList a {
+  color: var(--ai-agent-accent-text);
+  text-decoration: underline;
+}
+.fallbackHitSnippet {
+  display: block;
+  color: inherit;
+  opacity: 0.9;
+  overflow-wrap: anywhere;
+}
 .queued[data-held] {
   border-left-color: var(--ai-agent-danger-strong);
 }

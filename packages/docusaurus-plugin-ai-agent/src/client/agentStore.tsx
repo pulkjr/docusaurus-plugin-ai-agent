@@ -64,6 +64,8 @@ import {
 /** How often the stored key is re-checked at most (on load and on window focus). */
 const KEY_RECHECK_MS = 5 * 60_000;
 
+import { resolveFallbackHits, type FallbackHit } from './fallbackHits.js';
+
 export type { Chat, Place, ToolActivity, UiMessage } from './chats.js';
 
 export interface SendRequest {
@@ -115,6 +117,8 @@ export interface AgentContextValue {
   /** Send a held question now (the answer ahead of it failed or was stopped). */
   sendQueuedNow: () => void;
   lastError: ApiError | null;
+  /** Top keyword hits for the active chat's last question, for an outage (plan C1). In memory only. */
+  fallbackHits: FallbackHit[];
   panelOpen: boolean;
   keyModalOpen: boolean;
   /** Sends now, or queues behind the running answer. `queueFull`: nothing was kept; the caller keeps the text. */
@@ -160,6 +164,7 @@ interface ChatsState {
 // Deterministic placeholder for server rendering; replaced on hydration.
 const BOOT_CHAT: Chat = { ...emptyChat(0), id: 'boot' };
 const BOOT: ChatsState = { chats: { boot: BOOT_CHAT }, activeId: 'boot' };
+const NO_HITS: FallbackHit[] = [];
 const SAVE_DELAY_MS = 300;
 
 export function AgentProvider({ children }: { children: ReactNode }) {
@@ -179,9 +184,11 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const queuesRef = useRef(queues);
   queuesRef.current = queues;
   const [errors, setErrors] = useState<Record<string, ApiError | null>>({});
+  const [hitsByChat, setHitsByChat] = useState<Record<string, FallbackHit[]>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [keyModalOpen, setKeyModalOpen] = useState(false);
   const [draft, setDraft] = useState('');
+  const pendingKeyReq = useRef<SendRequest | null>(null);
   const aborts = useRef(new Map<string, AbortController>());
   const lastRequests = useRef(new Map<string, SendRequest>());
   const dirty = useRef(new Set<string>());
@@ -191,6 +198,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   const setError = useCallback(
     (id: string, err: ApiError | null) => setErrors((e) => ({ ...e, [id]: err })),
+    [],
+  );
+  const setHits = useCallback(
+    (id: string, hits: FallbackHit[]) => setHitsByChat((h) => ({ ...h, [id]: hits })),
     [],
   );
   const setRunning = useCallback((id: string, on: boolean) => {
@@ -333,7 +344,11 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       const key = keyStore.getKey();
       if (!config.aiEnabled || !config.endpoint) return;
       if (!key) {
+        // Onboarding on demand (plan C3): the first AI use opens the key modal. The question
+        // is kept: saving the key sends it (retry); dismissing the modal puts it back in the
+        // composer, so nothing typed is lost.
         lastRequests.current.set(chatId, req);
+        pendingKeyReq.current = req;
         setKeyModalOpen(true);
         return;
       }
@@ -361,6 +376,20 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         ],
       }));
       setRunning(chatId, true);
+      // Keep the keyword hits for an outage (plan C1): the seed the request carries, or a
+      // local keyword search for the question. Nothing here touches the LLM.
+      setHits(chatId, []);
+      void resolveFallbackHits(req.searchSeed, req.text, (q, n) =>
+        getSearchClient(config.dataPath)
+          .searchChunks(q, n)
+          .then((hs) =>
+            hs.map((h) => ({
+              url: h.url,
+              title: h.heading ? `${h.title} › ${h.heading}` : h.title,
+              snippet: h.snippet,
+            })),
+          ),
+      ).then((hits) => setHits(chatId, hits));
       const sentAt = Date.now();
       const controller = new AbortController();
       aborts.current.set(chatId, controller);
@@ -498,6 +527,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }));
         lastRequests.current.delete(chatId);
         completed = true;
+        setHits(chatId, []);
         // Keep the exchange in the incident record: the chat itself is trimmed and expires.
         if (linked) {
           incidents.update(linked.id, (i) =>
@@ -567,6 +597,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       setError,
       setRunning,
       setWait,
+      setHits,
       commitQueues,
     ],
   );
@@ -668,9 +699,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       aborts.current.get(id)?.abort();
       lastRequests.current.delete(id);
       setError(id, null);
+      setHits(id, []);
       commitQueues(remove(queuesRef.current, id));
     },
-    [setError, commitQueues],
+    [setError, setHits, commitQueues],
   );
 
   const newChat = useCallback((title?: string) => {
@@ -782,6 +814,14 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const closeKeyModal = useCallback((dismiss?: boolean) => {
     if (dismiss) keyStore.dismissOnboarding();
     setKeyModalOpen(false);
+    const pending = pendingKeyReq.current;
+    pendingKeyReq.current = null;
+    // Closed without a key: keep the question the user asked in the composer.
+    if (pending && !keyStore.getKey()) {
+      setDraft((d) => d || pending.display);
+      for (const [id, r] of Array.from(lastRequests.current.entries()))
+        if (r === pending) lastRequests.current.delete(id);
+    }
   }, []);
 
   // Re-validate the stored key on load and when the window regains focus (plan A2), so
@@ -865,6 +905,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       removeQueued,
       sendQueuedNow,
       lastError: errors[activeChat.id] ?? null,
+      fallbackHits: hitsByChat[activeChat.id] ?? NO_HITS,
       panelOpen,
       keyModalOpen,
       send,
@@ -895,6 +936,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       removeQueued,
       sendQueuedNow,
       errors,
+      hitsByChat,
       panelOpen,
       keyModalOpen,
       send,

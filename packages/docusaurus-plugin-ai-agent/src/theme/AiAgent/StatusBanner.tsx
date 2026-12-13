@@ -3,6 +3,7 @@ import { useAgent } from '../../client/agentStore.js';
 import { useAiConfig } from '../../client/config.js';
 import { API_ERROR_HEADLINE } from '../../client/llm/errors.js';
 import Button from './Button.js';
+import FallbackHits from './FallbackHits.js';
 import styles from './styles.module.css';
 
 /** Non-blocking banner for the last request's error. Never deletes the stored key. */
@@ -64,7 +65,10 @@ export default function StatusBanner() {
 
   return (
     <div className={styles.banner} role="alert" data-kind={lastError.kind}>
-      <div className={styles.bannerText}>{body}</div>
+      <div className={styles.bannerText}>
+        {body}
+        <FallbackHits />
+      </div>
       <Button variant="primary" onClick={retry}>
         Retry
       </Button>

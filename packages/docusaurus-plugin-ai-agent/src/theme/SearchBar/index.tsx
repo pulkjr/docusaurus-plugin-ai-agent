@@ -159,6 +159,9 @@ export default function SearchBar() {
             e.preventDefault();
             if ((e.ctrlKey || e.metaKey) && agentAvailable) choose({ kind: 'agent' });
             else if (e.shiftKey) choose({ kind: 'all' });
+            // AI off: Enter opens the top result; with none (or still loading) it keeps the
+            // dropdown open instead of jumping to the search page.
+            else if (!agentAvailable && !options.some((o) => o.kind === 'result')) return;
             else choose(options[active]);
           } else if (e.key === 'Escape') {
             setOpen(false);
