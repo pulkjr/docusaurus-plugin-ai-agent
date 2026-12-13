@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { csp, endpointOrigin, inlineScriptHashes } from './csp.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -17,6 +18,8 @@ const { values: args } = parseArgs({
     'env-dir': { type: 'string' },
     base: { type: 'string', default: '/' },
     port: { type: 'string', default: '3210' },
+    // Enforce the plan A7 Content-Security-Policy on every page (see scripts/csp.mjs).
+    csp: { type: 'boolean', default: false },
   },
 });
 
@@ -28,6 +31,13 @@ if (args.port === '3000') {
 const root = path.resolve(args.dir);
 const envDir = args['env-dir'] ? path.resolve(args['env-dir']) : null;
 const base = args.base.endsWith('/') ? args.base : args.base + '/';
+const scriptHashes = args.csp ? inlineScriptHashes(root) : [];
+
+/** The policy for this request: connect-src follows the env file as it is now. */
+function policy() {
+  const origin = envDir ? endpointOrigin(path.join(envDir, 'ai-agent.env.json')) : null;
+  return csp({ hashes: scriptHashes, connect: origin ? [origin] : [] });
+}
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -113,6 +123,9 @@ const server = createServer(async (req, res) => {
     res
       .writeHead(status, {
         ...headers,
+        ...(args.csp && path.extname(file) === '.html'
+          ? { 'Content-Security-Policy': policy() }
+          : {}),
         'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream',
       })
       .end(req.method === 'HEAD' ? undefined : body);
@@ -124,6 +137,7 @@ const server = createServer(async (req, res) => {
 server.listen(Number(args.port), () => {
   console.log(
     `Serving ${path.relative(process.cwd(), root) || '.'} at http://localhost:${args.port}${base}` +
-      (envDir ? ` (_env/ -> ${path.relative(process.cwd(), envDir)})` : ' (no _env/ folder)'),
+      (envDir ? ` (_env/ -> ${path.relative(process.cwd(), envDir)})` : ' (no _env/ folder)') +
+      (args.csp ? `, CSP enforced (${scriptHashes.length} inline script hashes)` : ''),
   );
 });
