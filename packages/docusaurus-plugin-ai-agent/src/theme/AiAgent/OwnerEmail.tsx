@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAgent } from '../../client/agentStore.js';
+import { copyText } from '../../client/outbound.js';
 import { useAiConfig } from '../../client/config.js';
 import { streamChat } from '../../client/llm/chatClient.js';
 import { toApiError, type ApiError } from '../../client/llm/errors.js';
@@ -126,7 +127,7 @@ export default function OwnerEmail({
 
   const copy = async (text: string, what: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      if (!(await copyText(text))) throw new Error('no clipboard');
       setStatus(`${what} copied.`);
     } catch {
       setStatus('Could not copy; select the text and copy it yourself.');

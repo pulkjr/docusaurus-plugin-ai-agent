@@ -63,7 +63,9 @@ describe('anchoring', () => {
 describe('secrets and size', () => {
   it('spots and masks common secrets', () => {
     const t = 'user=root password=hunter2\nAuthorization: Bearer abcdefghijklmnop123\napi_key: XYZ';
-    expect(findSecrets(t)).toEqual(['password', 'token or key', 'bearer token']);
+    expect(findSecrets(t)).toEqual(
+      expect.arrayContaining(['password', 'token or key', 'authorization header']),
+    );
     const m = maskSecrets(t);
     expect(m).toContain('password=****');
     expect(m).toContain('Bearer ****');

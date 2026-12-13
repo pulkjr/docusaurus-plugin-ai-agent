@@ -10,6 +10,7 @@ import { useDocsData } from '../../client/hooks.js';
 import { findPage } from '../../client/data.js';
 import { NOTE_KIND_LABEL, commandLabel, runNotes } from '../../client/annotations.js';
 import { siteStorage } from '../../client/siteStorage.js';
+import { copyText, downloadJson } from '../../client/outbound.js';
 import OwnerEmail from '../AiAgent/OwnerEmail.js';
 import ImportFile, { type ImportOutcome } from '../AiAgent/ImportFile.js';
 import { parseWorklogExport, worklogExport } from '../../client/importMerge.js';
@@ -97,17 +98,6 @@ function InProgress({ runs, onResume }: { runs: Run[]; onResume: (r: Run) => voi
 
 function localStore(): Storage | undefined {
   return siteStorage();
-}
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function Entry({
@@ -272,7 +262,7 @@ function DaySection({
       now: at,
       includeOutput: withOutput,
     });
-    download(exportFileName(date), JSON.stringify(data, null, 2));
+    downloadJson(exportFileName(date), data);
     setExportedAt(localStore(), date, at);
     setExported(at);
   };
@@ -282,8 +272,7 @@ function DaySection({
   const id = `wl-day-${day.start}`;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(dayText(day, now));
-      setCopied(true);
+      setCopied(await copyText(dayText(day, now)));
       setTimeout(() => setCopied(false), 1600);
     } catch {
       setCopied(false);
@@ -394,13 +383,9 @@ export default function AiAgentWorklogPage() {
               disabled={!log.runs.length}
               title="Every run, to import in another browser"
               onClick={() =>
-                download(
+                downloadJson(
                   `worklog-${localDate(Date.now())}.json`,
-                  JSON.stringify(
-                    worklogExport(log.runs, new URL(siteUrl, window.location.origin).href),
-                    null,
-                    2,
-                  ),
+                  worklogExport(log.runs, new URL(siteUrl, window.location.origin).href),
                 )
               }
             >

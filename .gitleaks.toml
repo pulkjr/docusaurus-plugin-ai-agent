@@ -6,6 +6,8 @@ useDefault = true
 description = "Test fixtures and placeholders"
 paths = [
   '''package-lock\.json''',
+  # The plan A1 redaction corpus: fake secrets that must be masked. Nothing real.
+  '''packages/docusaurus-plugin-ai-agent/test/redact\.test\.ts''',
 ]
 regexes = [
   '''sk-…''',

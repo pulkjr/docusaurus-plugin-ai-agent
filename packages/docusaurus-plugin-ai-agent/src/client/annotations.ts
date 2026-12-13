@@ -121,47 +121,8 @@ export function place(anchor: Anchor, page: PageShape): Placement {
 
 // ---------- Secrets and size ----------
 
-const SECRET_PATTERNS: { label: string; re: RegExp }[] = [
-  {
-    label: 'password',
-    re: /\b(pass(?:word|wd)?|pwd)\b(\s*[:=]\s*|\s+)(?!\*{3,})(\S+)/gi,
-  },
-  {
-    label: 'token or key',
-    re: /\b(token|secret|api[_-]?key|access[_-]?key|client[_-]?secret)\b(\s*[:=]\s*|\s+)(?!\*{3,})(\S+)/gi,
-  },
-  {
-    label: 'private key',
-    re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  },
-  { label: 'bearer token', re: /\b(Bearer)(\s+)([A-Za-z0-9._~+/-]{12,}=*)/g },
-  { label: 'AWS access key', re: /\b(AKIA[0-9A-Z]{16})\b/g },
-];
-
-/** Kinds of secret that seem to be in the text (empty when none). */
-export function findSecrets(text: string): string[] {
-  const out = new Set<string>();
-  for (const { label, re } of SECRET_PATTERNS) {
-    re.lastIndex = 0;
-    if (re.test(text)) out.add(label);
-  }
-  return Array.from(out);
-}
-
-/** Replace what findSecrets found with ****, keeping the label ("password=****"). */
-export function maskSecrets(text: string): string {
-  let s = text;
-  for (const { label, re } of SECRET_PATTERNS) {
-    re.lastIndex = 0;
-    s =
-      label === 'private key'
-        ? s.replace(re, '-----PRIVATE KEY REMOVED-----')
-        : label === 'AWS access key'
-          ? s.replace(re, 'AKIA****')
-          : s.replace(re, (_m, k: string, sep: string) => `${k}${sep}****`);
-  }
-  return s;
-}
+// Patterns live in redact.ts (plan A1), shared by every outbound path.
+export { findSecrets, maskSecrets } from './redact.js';
 
 /** Keep output within the limit, saying how much was cut. */
 export function clampOutput(text: string, max = MAX_OUTPUT): { text: string; cut: number } {

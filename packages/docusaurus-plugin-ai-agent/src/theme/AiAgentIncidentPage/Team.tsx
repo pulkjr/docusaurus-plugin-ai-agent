@@ -3,6 +3,7 @@ import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import { useAiConfig } from '../../client/config.js';
 import { useAgent, type ToolActivity as Tool } from '../../client/agentStore.js';
 import { keyStore } from '../../client/keyStore.js';
+import { copyText } from '../../client/outbound.js';
 import { milestoneCommand } from '../../client/milestoneCommand.js';
 import { incidents, useIncidents } from '../../client/useIncidents.js';
 import {
@@ -243,7 +244,8 @@ function Conversation({
   };
 
   const copy = (id: string, s: string) => {
-    void navigator.clipboard?.writeText(s).then(() => {
+    void copyText(s).then((ok) => {
+      if (!ok) return;
       setCopied(id);
       setTimeout(() => setCopied(null), 1500);
     });

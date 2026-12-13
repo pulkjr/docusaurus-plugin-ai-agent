@@ -19,6 +19,8 @@ import { useCurrentPage } from '../../client/hooks.js';
 import { availableSkills, parseSlashCommand } from '../../client/skills/render.js';
 import { CLIENT_COMMANDS, type ClientCommand, type Skill } from '../../shared/types.js';
 import { SendIcon, StopIcon } from './icons.js';
+import SecretWarning from './SecretWarning.js';
+import { maskSecrets } from '../../client/redact.js';
 import styles from './styles.module.css';
 
 /** Slash-menu entries for browser-only commands; shaped like skills so the menu treats them alike. */
@@ -284,6 +286,11 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
         </ul>
       )}
       {hint && <div className={styles.composerHint}>{hint}</div>}
+      <SecretWarning
+        text={text}
+        where="It is masked before it goes to the model, but the chat keeps what you typed."
+        onMask={() => setText(maskSecrets(text))}
+      />
       <form
         className={styles.composer}
         onSubmit={(e) => {

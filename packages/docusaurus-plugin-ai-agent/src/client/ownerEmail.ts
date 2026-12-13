@@ -3,6 +3,7 @@
  * nothing is sent from here: the text is drafted (by a template, or by the
  * model on request) and handed to the user's mail app or clipboard.
  */
+import { maskSecrets } from './redact.js';
 import type { ChatMessage } from './llm/types.js';
 import { NOTE_KIND_LABEL, commandLabel, type PageNote } from './annotations.js';
 
@@ -103,7 +104,8 @@ export const emailsOf = (owners: string[] = []) =>
 export const MAILTO_MAX = 1800;
 
 export function mailtoHref(to: string[], d: EmailDraft, includeBody = true): string {
-  const q = [`subject=${encodeURIComponent(d.subject)}`];
-  if (includeBody) q.push(`body=${encodeURIComponent(d.body)}`);
+  // Secrets are masked here, the last step before the mail app (plan A1).
+  const q = [`subject=${encodeURIComponent(maskSecrets(d.subject))}`];
+  if (includeBody) q.push(`body=${encodeURIComponent(maskSecrets(d.body))}`);
   return `mailto:${to.map(encodeURIComponent).join(',')}?${q.join('&')}`;
 }

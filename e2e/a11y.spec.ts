@@ -247,5 +247,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('env-notice')).toBeVisible();
       await audit(page, info, 'chat-ai-off', ['main', '[data-testid="env-notice"]']);
     });
+
+    test('secret warning in the incident note and the agent composer', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'DB login failures');
+      await page.getByLabel('Timeline note').fill('tried password=Hunter2!');
+      await expect(page.getByTestId('secret-warning')).toBeVisible();
+      await audit(page, info, 'secret-warning-incident', ['main']);
+      await prime(page, '/chat', { key: true });
+      await page.getByLabel('Message the docs agent').fill('password=Hunter2!');
+      await expect(page.getByTestId('secret-warning')).toBeVisible();
+      await audit(page, info, 'secret-warning-composer', ['main']);
+    });
   });
 }

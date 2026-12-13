@@ -33,6 +33,7 @@ import Button from '../AiAgent/Button.js';
 import Markdown from '../AiAgent/Markdown.js';
 import { DownloadIcon, CopyIcon } from '../AiAgent/icons.js';
 import { download } from './util.js';
+import { copyText, downloadJson } from '../../client/outbound.js';
 import CloseOut from './CloseOut.js';
 import Procedures from './ProceduresUsed.js';
 import styles from './styles.module.css';
@@ -479,7 +480,8 @@ export default function IncidentReport({
           variant="ghost"
           icon={<CopyIcon />}
           onClick={() => {
-            void navigator.clipboard?.writeText(md()).then(() => {
+            void copyText(md()).then((ok) => {
+              if (!ok) return;
               setCopied(true);
               setTimeout(() => setCopied(false), 1600);
             });
@@ -492,14 +494,9 @@ export default function IncidentReport({
           icon={<DownloadIcon />}
           title="The whole record, for archiving or importing elsewhere"
           onClick={() =>
-            download(
+            downloadJson(
               reportFileName(inc, 'json'),
-              JSON.stringify(
-                incidentExport(inc, new URL(siteUrl, window.location.origin).href),
-                null,
-                2,
-              ),
-              'application/json',
+              incidentExport(inc, new URL(siteUrl, window.location.origin).href),
             )
           }
         >

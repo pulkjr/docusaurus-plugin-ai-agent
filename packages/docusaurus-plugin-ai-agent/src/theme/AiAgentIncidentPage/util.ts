@@ -15,13 +15,5 @@ export const incidentHref = (route: string, id: string) => `${route}?id=${encode
 export const teamHref = (route: string, id: string, persona?: string) =>
   `${incidentHref(route, id)}&tab=team${persona ? `&p=${encodeURIComponent(persona)}` : ''}`;
 
-export function download(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+/** Downloads (and masks) text; JSON goes through `downloadJson`. */
+export { downloadText as download } from '../../client/outbound.js';

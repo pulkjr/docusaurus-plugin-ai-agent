@@ -16,6 +16,7 @@
  * from the imported value, so it is written once. Two browsers that import
  * each other's exports end up with the same timeline.
  */
+import { maskSecrets } from './redact.js';
 import {
   byTime,
   escalationsOf,
@@ -252,12 +253,50 @@ const INCIDENT_SPECIAL = [
   'updatedAt',
 ] as const;
 
+/**
+ * Exports are masked (plan A1), so a file coming back to the browser that made it
+ * has `password=****` where this browser has the real text. Put the local text
+ * back wherever the imported value is exactly the masked local value, so a round
+ * trip is a no-op instead of a conflict. Arrays are matched by `id` when they
+ * have one, else by position.
+ */
+export function restoreMasked<T>(imported: T, local: unknown): T {
+  if (typeof imported === 'string') {
+    return (
+      typeof local === 'string' && local !== imported && maskSecrets(local) === imported
+        ? local
+        : imported
+    ) as T;
+  }
+  if (Array.isArray(imported)) {
+    if (!Array.isArray(local)) return imported;
+    const byId = new Map<unknown, unknown>();
+    for (const l of local as unknown[]) {
+      if (l && typeof l === 'object' && 'id' in l) byId.set((l as { id: unknown }).id, l);
+    }
+    return imported.map((v: unknown, i) => {
+      const id = v && typeof v === 'object' && 'id' in v ? (v as { id: unknown }).id : undefined;
+      return restoreMasked(v, id !== undefined ? byId.get(id) : (local as unknown[])[i]);
+    }) as T;
+  }
+  if (imported && typeof imported === 'object') {
+    if (!local || typeof local !== 'object') return imported;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(imported)) {
+      out[k] = restoreMasked(v, (local as Record<string, unknown>)[k]);
+    }
+    return out as T;
+  }
+  return imported;
+}
+
 export function mergeIncident(
   local: Incident | undefined,
   imported: Incident,
   actor: string,
   now = Date.now(),
 ): IncidentMerge {
+  if (local) imported = restoreMasked(imported, local);
   if (!local) {
     const { chatId: _chat, ...rest } = imported; // the chat stays in the other browser
     return {
@@ -418,6 +457,7 @@ export interface RunMerge {
 }
 
 export function mergeRun(local: Run | undefined, imported: Run): RunMerge {
+  if (local) imported = restoreMasked(imported, local);
   if (!local) {
     return {
       run: imported,

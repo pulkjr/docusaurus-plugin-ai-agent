@@ -38,6 +38,8 @@ import {
   type Severity,
   type TimelineEntry,
 } from '../../client/incident.js';
+import SecretWarning from '../AiAgent/SecretWarning.js';
+import { maskSecrets } from '../../client/redact.js';
 import Button from '../AiAgent/Button.js';
 import Markdown from '../AiAgent/Markdown.js';
 import { askedWhom, reportMarkdown } from '../../client/incidentReport.js';
@@ -177,6 +179,14 @@ function NoteComposer({ inc, actor }: { inc: Incident; actor: string }) {
           aria-label="Attached output"
         />
       )}
+      <SecretWarning
+        text={`${text}\n${output}`}
+        where="The timeline is kept in this browser; reports and exports mask it."
+        onMask={() => {
+          setText(maskSecrets(text));
+          setOutput(maskSecrets(output));
+        }}
+      />
       <div className={styles.composerRow}>
         <label className={styles.inline}>
           Happened at (UTC)

@@ -6,6 +6,7 @@
  * always computed here, never written by the model. The model only drafts the
  * narrative sections, and a person signs them off.
  */
+import { maskSecrets } from './redact.js';
 import {
   CATEGORY_LABEL,
   METRIC_LABEL,
@@ -547,7 +548,8 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
   proceduresSection(inc, L);
   timelineSection(inc, L);
   outputAppendix(inc, L);
-  return L.join('\n') + '\n';
+  // The report is printed, downloaded and copied: mask secrets once, here (plan A1).
+  return maskSecrets(L.join('\n') + '\n');
 }
 
 function timelineSection(inc: Incident, L: string[]) {

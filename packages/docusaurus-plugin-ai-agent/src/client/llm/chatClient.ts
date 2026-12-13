@@ -1,5 +1,6 @@
 import { ApiError, classifyHttpError, toApiError } from './errors.js';
 import { SseParser } from './sse.js';
+import { maskDeep, maskSecrets } from '../redact.js';
 import type {
   ChatMessage,
   ConnectionConfig,
@@ -78,6 +79,39 @@ export class ToolCallAccumulator {
   }
 }
 
+/** Masks a JSON document's string values; falls back to plain masking if it isn't JSON. */
+function maskJsonText(text: string): string {
+  try {
+    return JSON.stringify(maskDeep(JSON.parse(text) as unknown));
+  } catch {
+    return maskSecrets(text);
+  }
+}
+
+/**
+ * Masks secrets in everything sent to the model (plan A1): message text and the
+ * arguments of earlier tool calls. Ids and roles are left alone.
+ */
+export function maskMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => {
+    if (m.role === 'assistant') {
+      return {
+        ...m,
+        content: m.content === null ? null : maskSecrets(m.content),
+        ...(m.tool_calls
+          ? {
+              tool_calls: m.tool_calls.map((c) => ({
+                ...c,
+                function: { ...c.function, arguments: maskJsonText(c.function.arguments) },
+              })),
+            }
+          : {}),
+      };
+    }
+    return { ...m, content: maskSecrets(m.content) };
+  });
+}
+
 /** POST /chat/completions with stream=true; falls back to JSON if the server ignores streaming. */
 export async function streamChat(args: StreamChatArgs): Promise<AssistantTurn> {
   const { conn, model, messages, tools, toolChoice, signal, onText } = args;
@@ -89,7 +123,7 @@ export async function streamChat(args: StreamChatArgs): Promise<AssistantTurn> {
       signal,
       body: JSON.stringify({
         model,
-        messages,
+        messages: maskMessages(messages),
         stream: true,
         ...(tools?.length ? { tools, tool_choice: toolChoice ?? 'auto' } : {}),
       }),
