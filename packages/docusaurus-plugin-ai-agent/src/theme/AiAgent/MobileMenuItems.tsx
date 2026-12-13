@@ -11,19 +11,12 @@ import Button from './Button.js';
 import { AgentIcon, ChecklistIcon } from './icons.js';
 import styles from './styles.module.css';
 
-/**
- * Closes the mobile menu. The hook throws outside NavbarMobileSidebarProvider, and it
- * either always throws or never does in a given tree, so the call order stays stable.
- */
+/** Closes the mobile menu. Rendered only inside NavbarMobileSidebarProvider (mobile=true). */
 function useCloseMobileSidebar(): () => void {
-  try {
-    const sidebar = useNavbarMobileSidebar();
-    return () => {
-      if (sidebar.shown) sidebar.toggle();
-    };
-  } catch {
-    return () => undefined;
-  }
+  const sidebar = useNavbarMobileSidebar();
+  return () => {
+    if (sidebar.shown) sidebar.toggle();
+  };
 }
 
 /**

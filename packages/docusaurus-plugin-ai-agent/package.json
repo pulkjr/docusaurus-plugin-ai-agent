@@ -78,9 +78,6 @@
   "peerDependenciesMeta": {
     "@docusaurus/theme-classic": {
       "optional": true
-    },
-    "@docusaurus/theme-common": {
-      "optional": true
     }
   }
 }
