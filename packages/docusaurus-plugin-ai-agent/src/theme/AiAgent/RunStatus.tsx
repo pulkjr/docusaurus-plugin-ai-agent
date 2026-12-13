@@ -38,9 +38,9 @@ export default function RunStatus() {
               : `${answering ? 'Still answering…' : 'Waiting for the LLM…'} ${formatElapsed(elapsedMs)}`}
           </span>
           <Button
-            onClick={() => {
+            onClick={(e) => {
               stop();
-              focusComposer();
+              focusComposer(e.currentTarget);
             }}
           >
             Cancel

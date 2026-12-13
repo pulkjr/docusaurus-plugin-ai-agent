@@ -114,6 +114,8 @@ export default function MilestoneItem({
             <Button
               variant="ghost"
               onClick={() => {
+                // Without a request nothing is queued, so this can't fire today; it keeps
+                // the alert in place for callers that pass one.
                 if (openIncidentChat(inc.id) === 'queueFull') {
                   setError(
                     'One question is already queued. Remove it or wait for the answer, then try again.',

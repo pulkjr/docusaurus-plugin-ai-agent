@@ -24,7 +24,7 @@ export default function ChatView({ variant }: { variant: 'panel' | 'page' }) {
   }, [messages]);
 
   return (
-    <div className={styles.chat} data-variant={variant}>
+    <div className={styles.chat} data-variant={variant} data-ai-agent-chat>
       <IncidentBar />
       <ResumeBar />
       <ProcedureTracker compact={variant === 'panel'} />

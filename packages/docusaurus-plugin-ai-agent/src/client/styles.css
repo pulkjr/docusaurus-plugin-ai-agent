@@ -96,3 +96,8 @@ html[data-ai-agent-embed] main .row > .col {
   max-width: 100% !important;
   flex-basis: 100% !important;
 }
+
+/* Focus handed to <main> by a closing notice is not a control: no page-wide outline. */
+main[tabindex='-1']:focus {
+  outline: none;
+}

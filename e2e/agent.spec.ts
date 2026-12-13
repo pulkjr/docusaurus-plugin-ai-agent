@@ -207,6 +207,36 @@ test.describe('chat page, skills and procedures', () => {
     await expect(panel.getByText('Step 2 of 4')).toBeVisible();
     await expect.poll(() => calls).toBeGreaterThanOrEqual(2);
   });
+
+  test('a queued /next does not move a user who has since gone to another page', async ({
+    page,
+  }) => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    await page.route('**/chat/completions', async (route) => {
+      if (calls++ === 0) await gate;
+      await route.continue();
+    });
+    await page.goto('/docs/procedures/patch-esxi-host/prechecks');
+    await page.getByRole('button', { name: 'Open docs agent' }).click();
+    const panel = page.getByRole('dialog', { name: 'Docs agent' });
+    const box = panel.getByLabel('Message the docs agent');
+    await box.fill('what is N+1');
+    await box.press('Enter');
+    await expect.poll(() => calls).toBe(1);
+    await box.fill('/next');
+    await box.press('Enter');
+    await expect(panel.getByTestId('queued-question')).toBeVisible();
+
+    // Client-side navigation to another page while the answer is still running.
+    await page.locator('a[href$="/docs/intro"]').first().dispatchEvent('click');
+    await expect(page).toHaveURL(/\/docs\/intro$/);
+    release();
+    await expect.poll(() => calls).toBeGreaterThanOrEqual(2);
+    await expect(panel.getByTestId('queued-question')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/docs\/intro$/);
+  });
 });
 
 test.describe('multiple chats', () => {

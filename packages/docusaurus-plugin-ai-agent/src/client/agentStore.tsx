@@ -78,6 +78,8 @@ export interface SendRequest {
   contextPath?: string;
   /** Procedure step the user was on before a navigating skill moved them. */
   fromStep?: number;
+  /** Where the user was when this was sent; a queued navigating skill won't move them from elsewhere. */
+  originPath?: string;
 }
 
 /** The state of an answer in progress, for the status area (plan B4). */
@@ -590,6 +592,12 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         .then((data) => {
           const proc = findProcedure(data, findPage(data, contextPath));
           const target = navigationTarget(proc, navigate);
+          // A queued skill fires later: if the user has since changed page or chat, don't
+          // move them. The question is then sent as a normal ask about its pinned page.
+          const stale =
+            stateRef.current.activeId !== chatId ||
+            (req.originPath !== undefined && normalizePath(req.originPath) !== normalizePath(here));
+          if (stale) return { ...req, contextPath };
           if (target && normalizePath(target) !== normalizePath(here)) history.push(target);
           return { ...req, contextPath: target ?? contextPath, fromStep: proc?.stepIndex };
         })
@@ -611,7 +619,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       // From the full-page chat, keep asking about the page this chat is working on.
       const contextPath =
         samePage(here, config.chatPageRoute) && chat?.place ? chat.place.url : here;
-      const pinned = { ...req, contextPath };
+      const pinned = { ...req, contextPath, originPath: here };
       // An answer is running: keep the question (one deep) and send it when that one finishes.
       if (aborts.current.has(activeId) || navigating.current.has(activeId)) {
         const r = enqueue(queuesRef.current, activeId, pinned);
@@ -752,7 +760,11 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       }
       setPanelOpen(true);
       if (req) {
-        const pinned = { ...req, contextPath: window.location.pathname };
+        const pinned = {
+          ...req,
+          contextPath: window.location.pathname,
+          originPath: window.location.pathname,
+        };
         if (aborts.current.has(chatId) || navigating.current.has(chatId)) {
           const r = enqueue(queuesRef.current, chatId, pinned);
           commitQueues(r.queues);
