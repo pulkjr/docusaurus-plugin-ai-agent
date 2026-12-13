@@ -271,5 +271,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByText(/^Cleared \d+ items?/)).toBeVisible();
       await audit(page, info, 'cleared', ['main']);
     });
+
+    test('timeline entry with strike history', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'vCenter down');
+      await page.getByLabel('Timeline note').fill('vc02 is down');
+      await page.getByRole('button', { name: /^Log / }).click();
+      const entry = page.getByRole('listitem').filter({ hasText: 'vc02 is down' });
+      for (const action of ['Mark wrong', 'Restore', 'Mark wrong']) {
+        await entry.getByRole('button', { name: action }).click();
+      }
+      await entry.getByText('strike history').click();
+      await audit(page, info, 'strike-history', ['main']);
+    });
   });
 }

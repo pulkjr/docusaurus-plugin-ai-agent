@@ -9,6 +9,7 @@ import {
   setFields,
   setRole,
   sortedEntries,
+  strikeEntry,
   updateAction,
   type Incident,
 } from '../src/client/incident.js';
@@ -225,5 +226,39 @@ describe('work log import', () => {
         JSON.stringify({ schema: 'ai-agent.worklog/v1', runs: [v0, { id: 'x' }] }),
       ),
     ).toEqual({ runs: [v0], skipped: 1 });
+  });
+});
+
+describe('strike history across browsers (A8)', () => {
+  it('a restore in one browser and a re-strike in the other both survive', () => {
+    let base = createIncident({ title: 'X' }, 'Ana', T0);
+    base = addEntry(base, { category: 'note', text: 'vc02 down' }, 'Ana', T0 + MIN);
+    const id = base.entries.at(-1)!.id;
+    base = strikeEntry(base, id, 'Ana', T0 + 2 * MIN);
+    const a = strikeEntry(base, id, 'Ana', T0 + 3 * MIN); // restored here
+    const b = strikeEntry(strikeEntry(base, id, 'Bo', T0 + 4 * MIN), id, 'Bo', T0 + 5 * MIN);
+    const merged = mergeIncident(a, b, 'Ana', T0 + 6 * MIN).incident;
+    const e = merged.entries.find((x) => x.id === id)!;
+    expect(e.strikes?.map((s) => [s.actor, s.action])).toEqual([
+      ['Ana', 'strike'],
+      ['Ana', 'restore'],
+      ['Bo', 'restore'],
+      ['Bo', 'strike'],
+    ]);
+    expect(e.struck).toMatchObject({ actor: 'Bo', at: T0 + 5 * MIN });
+    // Merging the other way gives the same entry.
+    const back = mergeIncident(b, a, 'Bo', T0 + 6 * MIN).incident.entries.find((x) => x.id === id)!;
+    expect(back.strikes).toEqual(e.strikes);
+    expect(back.struck).toEqual(e.struck);
+  });
+
+  it('an un-strike now propagates', () => {
+    let base = createIncident({ title: 'X' }, 'Ana', T0);
+    base = addEntry(base, { category: 'note', text: 'n' }, 'Ana', T0 + MIN);
+    const id = base.entries.at(-1)!.id;
+    base = strikeEntry(base, id, 'Ana', T0 + 2 * MIN);
+    const restored = strikeEntry(base, id, 'Bo', T0 + 3 * MIN);
+    const merged = mergeIncident(base, restored, 'Ana', T0 + 4 * MIN).incident;
+    expect(merged.entries.find((x) => x.id === id)!.struck).toBeUndefined();
   });
 });

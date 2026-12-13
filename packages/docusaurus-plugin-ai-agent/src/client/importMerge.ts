@@ -23,6 +23,7 @@ import {
   isIncident,
   MILESTONE_LABEL,
   pagesOf,
+  strikeHistory,
   ROLE_LABEL,
   utcStamp,
   type Incident,
@@ -166,6 +167,17 @@ export function mergeEntry(local: TimelineEntry, imported: TimelineEntry): Timel
   revisions.sort((a, b) => a.at - b.at || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
   const merged: TimelineEntry = { ...loser, ...winner };
   if (revisions.length) merged.revisions = revisions;
+  // Strikes and restores from both sides; the latest one decides (A8).
+  const strikes = joinBy(strikeHistory(local), strikeHistory(imported), stable, (x) => x).list;
+  if (strikes.length) {
+    strikes.sort((a, b) => a.at - b.at || (a.action < b.action ? -1 : a.action > b.action ? 1 : 0));
+    merged.strikes = strikes;
+    const last = strikes.at(-1)!;
+    if (last.action === 'strike') {
+      const { action: _a, ...mark } = last;
+      merged.struck = mark;
+    } else delete merged.struck;
+  }
   const sentAt = winner.annotation?.sentAt ?? loser.annotation?.sentAt;
   if (merged.annotation && sentAt !== undefined)
     merged.annotation = { ...merged.annotation, sentAt };

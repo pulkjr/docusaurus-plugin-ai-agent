@@ -21,7 +21,8 @@ import type { MilestoneRule } from './milestoneRules.js';
 import { readRecord, stamp, type Versioned } from './siteStorage.js';
 
 /** Stored schema version of an incident. Bump it, and add a fixture, when a field is added. */
-export const INCIDENT_VERSION = 1;
+/** 2: entries gain `strikes` (strike/restore history, plan A8). */
+export const INCIDENT_VERSION = 2;
 
 export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
 export const SEVERITIES: readonly Severity[] = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
@@ -68,6 +69,11 @@ export interface TimelineEntry {
   revisions?: { at: number; actor: string; text: string }[];
   /** Marked wrong. Kept in the record, left out of the report. */
   struck?: { at: number; actor: string; reason?: string };
+  /**
+   * Every strike and restore, oldest first (v2). `struck` is the current state.
+   * Entries struck before v2 have only `struck`; see `strikeHistory()`.
+   */
+  strikes?: StrikeEvent[];
   /** Team room persona that answered (agent entries only). */
   persona?: { id: string; name: string };
   /** Marks an incident milestone (rule) done or skipped. Strike the entry to undo. */
@@ -707,7 +713,23 @@ export function editEntry(
   };
 }
 
-/** Mark an entry wrong (or undo that). It stays in the record. */
+export interface StrikeEvent {
+  at: number;
+  actor: string;
+  action: 'strike' | 'restore';
+  reason?: string;
+}
+
+/**
+ * An entry's strike history. An entry struck before v2 has `struck` but no
+ * `strikes`; its one strike is the history then.
+ */
+export function strikeHistory(e: Pick<TimelineEntry, 'struck' | 'strikes'>): StrikeEvent[] {
+  if (e.strikes?.length) return e.strikes;
+  return e.struck ? [{ ...e.struck, action: 'strike' }] : [];
+}
+
+/** Mark an entry wrong (or undo that). It stays in the record, and so does every strike and restore (A8). */
 export function strikeEntry(
   inc: Incident,
   id: string,
@@ -720,13 +742,17 @@ export function strikeEntry(
     updatedAt: now,
     entries: inc.entries.map((e) => {
       if (e.id !== id) return e;
+      const who = actor || 'Unknown';
+      const history = strikeHistory(e);
       if (e.struck) {
         const { struck: _drop, ...rest } = e;
-        return rest;
+        return { ...rest, strikes: [...history, { at: now, actor: who, action: 'restore' }] };
       }
+      const mark = { at: now, actor: who, ...(reason ? { reason } : {}) };
       return {
         ...e,
-        struck: { at: now, actor: actor || 'Unknown', ...(reason ? { reason } : {}) },
+        struck: mark,
+        strikes: [...history, { ...mark, action: 'strike' }],
       };
     }),
   };

@@ -29,6 +29,7 @@ import {
   sortedEntries,
   statusOf,
   strikeEntry,
+  strikeHistory,
   updateAction,
   utcStamp,
   INCIDENT_PREFIX,
@@ -156,6 +157,41 @@ describe('incident record', () => {
     inc = addEntry(inc, { category: 'triage', text: '', detail: 'df -h\n/ 99%' }, 'Ana', T0);
     expect(inc.entries.at(-1)).toMatchObject({ text: '(output attached)', detail: 'df -h\n/ 99%' });
     expect(addEntry(inc, { category: 'note', text: '  ' }, 'Ana', T0)).toBe(inc);
+  });
+
+  it('keeps every strike and restore (A8)', () => {
+    let inc = createIncident({ title: 'X' }, 'Ana', T0);
+    inc = addEntry(inc, { category: 'note', text: 'vc02 down' }, 'Ana', T0 + MIN);
+    const id = inc.entries.at(-1)!.id;
+    const entry = () => inc.entries.find((e) => e.id === id)!;
+    inc = strikeEntry(inc, id, 'Bo', T0 + 2 * MIN, 'wrong vCenter');
+    inc = strikeEntry(inc, id, 'Cy', T0 + 3 * MIN);
+    inc = strikeEntry(inc, id, 'Bo', T0 + 4 * MIN, 'really wrong');
+    expect(entry().strikes).toEqual([
+      { at: T0 + 2 * MIN, actor: 'Bo', action: 'strike', reason: 'wrong vCenter' },
+      { at: T0 + 3 * MIN, actor: 'Cy', action: 'restore' },
+      { at: T0 + 4 * MIN, actor: 'Bo', action: 'strike', reason: 'really wrong' },
+    ]);
+    expect(entry().struck).toEqual({ at: T0 + 4 * MIN, actor: 'Bo', reason: 'really wrong' });
+  });
+
+  it('seeds the history of an entry struck before v2', () => {
+    const legacy = { struck: { at: 5, actor: 'Bo' } };
+    expect(strikeHistory(legacy)).toEqual([{ at: 5, actor: 'Bo', action: 'strike' }]);
+    let inc = createIncident({ title: 'X' }, 'Ana', T0);
+    inc = addEntry(inc, { category: 'note', text: 'n' }, 'Ana', T0 + MIN);
+    const id = inc.entries.at(-1)!.id;
+    inc = {
+      ...inc,
+      entries: inc.entries.map((e) =>
+        e.id === id ? { ...e, struck: { at: T0 + 2 * MIN, actor: 'Bo' } } : e,
+      ),
+    };
+    inc = strikeEntry(inc, id, 'Cy', T0 + 3 * MIN);
+    expect(inc.entries.find((e) => e.id === id)!.strikes).toEqual([
+      { at: T0 + 2 * MIN, actor: 'Bo', action: 'strike' },
+      { at: T0 + 3 * MIN, actor: 'Cy', action: 'restore' },
+    ]);
   });
 
   it('keeps edit history and strikes instead of deleting', () => {

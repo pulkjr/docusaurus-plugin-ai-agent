@@ -27,6 +27,7 @@ import {
   statusOf,
   statusText,
   strikeEntry,
+  strikeHistory,
   utcDate,
   utcInput,
   utcStamp,
@@ -267,6 +268,19 @@ function Entry({ e, inc, actor }: { e: TimelineEntry; inc: Incident; actor: stri
               marked wrong by {e.struck.actor} at {utcStamp(e.struck.at).slice(11)}
             </span>
           )}
+          {strikeHistory(e).length > 1 ? (
+            <details className={styles.revisions}>
+              <summary>strike history</summary>
+              <ul>
+                {strikeHistory(e).map((h) => (
+                  <li key={`${h.at}-${h.action}`}>
+                    {h.action === 'strike' ? 'Marked wrong' : 'Restored'} {utcStamp(h.at)} (
+                    {h.actor}){h.reason ? `: ${h.reason}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </div>
         {editing ? (
           <form

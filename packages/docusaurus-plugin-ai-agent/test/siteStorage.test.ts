@@ -180,7 +180,13 @@ describe('record versions', () => {
   ];
 
   for (const { kind, prefix, current, open } of kinds) {
-    for (const file of [`${kind}.v0.json`, `${kind}.v99.json`]) {
+    // Each kind's oldest (v0) and a future version; incidents also their v1 (before strike history).
+    const files = [
+      `${kind}.v0.json`,
+      ...(kind === 'incident' ? ['incident.v1.json'] : []),
+      `${kind}.v99.json`,
+    ];
+    for (const file of files) {
       it(`loads ${file} with no key deleted and unknown fields kept`, () => {
         const ls = new MemStorage();
         const raw = fixture(file);
