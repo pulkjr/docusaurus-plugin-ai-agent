@@ -13,10 +13,14 @@
     },
     "./package.json": "./package.json"
   },
+  "bin": {
+    "docusaurus-plugin-ai-agent": "lib/cli.js"
+  },
   "files": [
     "lib",
     "src/theme",
     "skills",
+    "schemas",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

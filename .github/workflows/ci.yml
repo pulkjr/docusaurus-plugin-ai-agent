@@ -86,6 +86,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Build is environment-neutral (no endpoint, no env file)
+        run: node scripts/check-neutral-build.mjs examples/site/build
+      - name: Validate the shipped example environment files
+        run: node packages/docusaurus-plugin-ai-agent/lib/cli.js validate-env packages/docusaurus-plugin-ai-agent/schemas/examples/*.json e2e/env/ai-agent.env.json
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Functional e2e

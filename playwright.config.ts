@@ -32,7 +32,8 @@ export default defineConfig({
       ? []
       : [
           {
-            command: `npm exec -w example-site -- docusaurus serve --port ${port} --no-open`,
+            // Serves build/ with _env/ mapped to e2e/env/, outside the build, like IIS/Apache.
+            command: `node scripts/serve-build.mjs --dir examples/site/build --env-dir e2e/env --port ${port}`,
             url: baseURL,
             // Never attach to some other process on this port: fail loudly instead.
             reuseExistingServer: false,

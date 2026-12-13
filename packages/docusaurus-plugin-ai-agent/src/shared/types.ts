@@ -153,8 +153,20 @@ export interface KeyLockedMatcher {
 }
 
 /** Serializable subset of options exposed to the browser via global data. */
+/**
+ * Global data written at build time. AI settings (`endpoint`, `chatModel`…) are
+ * empty in a production build: they come from the environment file at runtime
+ * (see `useAiConfig()`). In `docusaurus start` they hold the build-time options.
+ */
 export interface ClientConfig {
+  /** Always false at build time; `useAiConfig()` turns it on from the environment file. */
   aiEnabled: boolean;
+  /** The plugin's package version, for `/about` and `minPluginVersion`. */
+  pluginVersion: string;
+  /** Absolute path of the environment file (`ai-agent.env/v1`). */
+  envFileUrl: string;
+  /** Route of the About page (environment status). */
+  aboutRoute: string;
   endpoint?: string;
   chatModel?: string;
   embeddingModel?: string;

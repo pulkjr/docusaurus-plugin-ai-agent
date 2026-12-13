@@ -1,3 +1,4 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { LoadContext, Plugin } from '@docusaurus/types';
@@ -12,6 +13,7 @@ import {
   writeIndexFiles,
 } from './node/indexer.js';
 import { DATA_DIR, PLUGIN_NAME, type ClientConfig, type Skill } from './shared/types.js';
+import { ENV_SCHEMA, type EnvFile } from './shared/envFile.js';
 
 export { validateOptions } from './options.js';
 export type { Options, PluginOptions } from './options.js';
@@ -35,6 +37,45 @@ function collectDocs(docsContents: unknown[]): DocMeta[] {
   return docs;
 }
 
+const PLUGIN_VERSION: string = (
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    version: string;
+  }
+).version;
+
+/** The environment file's URL path, from the `envFile` option. */
+export function envFileUrl(baseUrl: string, envFile: string): string {
+  return envFile.startsWith('/') ? envFile : joinUrl(baseUrl, envFile);
+}
+
+/** AI options that are environment-specific: `docusaurus start` only. */
+const DEV_ONLY_AI_OPTIONS = [
+  'endpoint',
+  'chatModel',
+  'embeddingModel',
+  'modelAllowlist',
+  'apiKeyUnlockUrl',
+] as const;
+
+/** The environment file the dev server serves, made from the build-time AI options. */
+export function devEnvFile(options: PluginOptions): EnvFile | null {
+  if (!options.endpoint || !options.chatModel) return null;
+  return {
+    schema: ENV_SCHEMA,
+    environment: { name: 'dev', label: 'Development (docusaurus start)' },
+    ai: {
+      enabled: true,
+      endpoint: options.endpoint,
+      chatModel: options.chatModel,
+      embeddingModel: options.embeddingModel,
+      modelAllowlist: options.modelAllowlist,
+      apiKeyCheckPath: options.apiKeyCheckPath,
+      apiKeyHelpUrl: options.apiKeyHelpUrl,
+      apiKeyUnlockUrl: options.apiKeyUnlockUrl,
+    },
+  };
+}
+
 const log = {
   info: (m: string) => console.log(`[${PLUGIN_NAME}] ${m}`),
   warn: (m: string) => console.warn(`[${PLUGIN_NAME}] ${m}`),
@@ -53,6 +94,41 @@ export default function pluginAiAgent(
   const devStaticDir = path.join(generatedFilesDir, PLUGIN_NAME, 'static');
   if (isDevServer && !siteConfig.staticDirectories.includes(devStaticDir)) {
     siteConfig.staticDirectories.push(devStaticDir);
+  }
+
+  /** The env file's path relative to the site root, or null when it is outside baseUrl. */
+  const envRelPath = (() => {
+    const url = envFileUrl(baseUrl, options.envFile);
+    return url.startsWith(baseUrl) ? url.slice(baseUrl.length) : null;
+  })();
+
+  function writeDevEnvFile() {
+    const env = devEnvFile(options);
+    if (!env) {
+      if (envRelPath) rmSync(path.join(devStaticDir, envRelPath), { force: true });
+      return;
+    }
+    if (!envRelPath) {
+      log.warn(`envFile ${options.envFile} is outside baseUrl; the dev server can't serve it.`);
+      return;
+    }
+    const file = path.join(devStaticDir, envRelPath);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(env, null, 2) + '\n');
+    log.info(`dev environment file: ${options.endpoint} (model ${options.chatModel})`);
+  }
+
+  /** An environment file in the build would be deployed everywhere and shadow the server's. */
+  function assertNoEnvFileShipped(outDir: string) {
+    if (!envRelPath) return;
+    const file = path.join(outDir, envRelPath);
+    if (existsSync(file)) {
+      throw new Error(
+        `[${PLUGIN_NAME}] The build contains the environment file ${path.relative(siteDir, file)}. ` +
+          'It must live on each web server, outside the deployed site (plan D6). ' +
+          'Remove it from static/ (or wherever it comes from) and map it on the server instead.',
+      );
+    }
   }
 
   return {
@@ -78,17 +154,17 @@ export default function pluginAiAgent(
     },
 
     async contentLoaded({ content, actions }) {
+      // No endpoint, model or proxy URL is baked into the build: they come from the
+      // environment file at runtime (D6), so one build serves every environment.
       const config: ClientConfig = {
-        aiEnabled: Boolean(options.endpoint && options.chatModel),
-        endpoint: options.endpoint?.replace(/\/+$/, ''),
-        chatModel: options.chatModel,
-        embeddingModel: options.embeddingModel,
+        aiEnabled: false,
+        pluginVersion: PLUGIN_VERSION,
+        envFileUrl: envFileUrl(baseUrl, options.envFile),
+        aboutRoute: joinUrl(baseUrl, options.aboutRoute),
         apiKeyHelpUrl: options.apiKeyHelpUrl,
-        apiKeyUnlockUrl: options.apiKeyUnlockUrl,
         apiKeyCheckPath: options.apiKeyCheckPath,
         onboarding: options.onboarding,
         keyLockedMatcher: options.keyLockedMatcher,
-        modelAllowlist: options.modelAllowlist,
         chatPageRoute: joinUrl(baseUrl, options.chatPageRoute),
         searchPageRoute: joinUrl(baseUrl, options.search.pageRoute),
         searchPlaceholder: options.search.placeholder,
@@ -125,13 +201,17 @@ export default function pluginAiAgent(
           exact: true,
         });
       }
-      if (config.aiEnabled) {
-        actions.addRoute({
-          path: config.chatPageRoute,
-          component: '@theme/AiAgentChatPage',
-          exact: true,
-        });
-      }
+      // Always registered: whether AI is on is only known at runtime.
+      actions.addRoute({
+        path: config.chatPageRoute,
+        component: '@theme/AiAgentChatPage',
+        exact: true,
+      });
+      actions.addRoute({
+        path: config.aboutRoute,
+        component: '@theme/AiAgentAboutPage',
+        exact: true,
+      });
     },
 
     async allContentLoaded({ allContent }) {
@@ -143,9 +223,19 @@ export default function pluginAiAgent(
       const data = buildIndexData(inputs, steps, options, baseUrl);
       await writeIndexFiles(devStaticDir, data);
       log.info(`dev index: ${data.manifest.pages.length} pages (approximated from sources)`);
+      writeDevEnvFile();
     },
 
     async postBuild({ outDir, routesPaths, routesBuildMetadata, plugins }) {
+      assertNoEnvFileShipped(outDir);
+      const devOnly = DEV_ONLY_AI_OPTIONS.filter((k) => options[k] !== undefined);
+      if (devOnly.length) {
+        log.warn(
+          `${devOnly.join(', ')}: used by \`docusaurus start\` only, and ignored in this build. ` +
+            `AI settings are read at runtime from ${envFileUrl(baseUrl, options.envFile)} on each server. ` +
+            'Plugin options are visible in the site bundle, so leave them unset in production.',
+        );
+      }
       const docsContents = plugins
         .filter((p) => p.name === 'docusaurus-plugin-content-docs')
         .map((p) => p.content);

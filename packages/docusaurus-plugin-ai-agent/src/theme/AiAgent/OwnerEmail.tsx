@@ -66,10 +66,11 @@ export default function OwnerEmail({
   const sender = incidents.actor();
   const input = {
     procedureTitle,
-    procedureUrl: absoluteUrl(
-      procedureUrl,
-      typeof window === 'undefined' ? 'http://localhost' : window.location.origin,
-    ),
+    // Rendered in the browser only; during SSR the site-relative URL is fine.
+    procedureUrl:
+      typeof window === 'undefined'
+        ? procedureUrl
+        : absoluteUrl(procedureUrl, window.location.origin),
     notes,
     context,
     sender,

@@ -13,17 +13,54 @@ navbar: {
 }
 ```
 
+## Environment file (one build, every environment)
+
+A production build carries **no** LLM endpoint. Each web server provides a JSON file at
+`<baseUrl>_env/ai-agent.env.json` (the `envFile` option), kept outside the deployed folder
+(an IIS virtual directory or an Apache `Alias`) and served with `Cache-Control: no-cache`.
+It sets the endpoint, model, unlock URL, ITSM link templates, the CI list and whether AI is
+on at all. An edit takes effect on the next page load.
+
+```json
+{
+  "schema": "ai-agent.env/v1",
+  "environment": { "name": "prod-boston", "label": "PROD · Boston" },
+  "ai": {
+    "enabled": true,
+    "endpoint": "https://llm-proxy.corp.example/v1",
+    "chatModel": "gpt-4.1-mini",
+    "message": null
+  }
+}
+```
+
+- If the file is missing or invalid, or has `"ai": { "enabled": false }`, AI is off. That is the
+  kill switch and the air-gapped setting. Search, the work log and incidents keep working, and
+  `/about` says why.
+- `ai.endpoint` must be `https` (http only for localhost). Never put secrets in the file:
+  anyone who can open the site can read it.
+- `ai.message` shows a notice to every user, e.g. proxy maintenance.
+- The full shape is in `schemas/ai-agent.env.v1.json`, with examples in `schemas/examples/`.
+  Check a file before deploying it: `npx docusaurus-plugin-ai-agent validate-env ai-agent.env.json`.
+- The build fails if the environment file ends up in `build/` (e.g. from `static/`).
+
+The `endpoint`, `chatModel`, `embeddingModel`, `modelAllowlist` and `apiKeyUnlockUrl` options
+are for `docusaurus start` only: the dev server serves an environment file made from them. A
+production build ignores them, and warns, because plugin options are visible in the site bundle.
+
 ## Options
 
 | Option                      | Default                                                                             | Description                                                                                                                          |
 | --------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `endpoint`                  | none                                                                                | OpenAI-compatible base URL (`…/v1`). Omit it for search-only mode.                                                                   |
-| `chatModel`                 | required with `endpoint`                                                            | Default model id.                                                                                                                    |
+| `envFile`                   | `'_env/ai-agent.env.json'`                                                          | Where the environment file is fetched, relative to `baseUrl` or an absolute path on the same server.                                 |
+| `aboutRoute`                | `'/about'`                                                                          | Environment status page: AI on or off, and why.                                                                                      |
+| `endpoint`                  | none                                                                                | **Dev server only.** OpenAI-compatible base URL (`…/v1`). Production reads the environment file.                                     |
+| `chatModel`                 | required with `endpoint`                                                            | **Dev server only.** Default model id.                                                                                               |
 | `apiKeyHelpUrl`             | none                                                                                | Your page explaining how to get and unlock a key. The onboarding modal links to it.                                                  |
-| `apiKeyUnlockUrl`           | none                                                                                | Linked from the "key locked" banner.                                                                                                 |
+| `apiKeyUnlockUrl`           | none                                                                                | **Dev server only.** Linked from the "key locked" banner.                                                                            |
 | `keyLockedMatcher`          | `{ statuses: [401, 403, 423], messagePattern: 'lock' }`                             | How to recognise a locked key: HTTP status plus a case-insensitive regex on the error body. A locked key is kept, never deleted.     |
 | `onboarding`                | `'first-visit'`                                                                     | Show the key modal on the first visit, or only when needed (`'on-demand'`).                                                          |
-| `modelAllowlist`            | none                                                                                | Restrict the models offered by the `/chat` model picker.                                                                             |
+| `modelAllowlist`            | none                                                                                | **Dev server only.** Restrict the models offered by the `/chat` model picker.                                                        |
 | `chatPageRoute`             | `'/chat'`                                                                           | Full-page chat route.                                                                                                                |
 | `systemPromptExtra`         | none                                                                                | Extra site-specific instructions, e.g. escalation policy.                                                                            |
 | `maxToolRounds`             | `6`                                                                                 | Tool-call rounds before the model must answer.                                                                                       |

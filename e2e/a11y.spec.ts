@@ -218,5 +218,34 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(frame.getByText('esx01 Connected')).toBeVisible();
       await audit(page, info, 'procedures-tab', ['main']);
     });
+
+    test('environment file: about page, AI off and the service notice', async ({ page }, info) => {
+      await prime(page, '/about');
+      await expect(page.getByTestId('ai-status')).toHaveText('On');
+      await audit(page, info, 'about-on', ['main']);
+
+      // An invalid file lists its problems; AI is off.
+      await page.route('**/_env/ai-agent.env.json', (r) =>
+        r.fulfill({ json: { schema: 'ai-agent.env/v1', ai: { endpoint: 'http://x.corp/v1' } } }),
+      );
+      await page.reload();
+      await expect(page.getByTestId('env-errors')).toBeVisible();
+      await audit(page, info, 'about-invalid', ['main']);
+
+      // Kill switch with a notice for everyone.
+      await page.unroute('**/_env/ai-agent.env.json');
+      await page.route('**/_env/ai-agent.env.json', (r) =>
+        r.fulfill({
+          json: {
+            schema: 'ai-agent.env/v1',
+            ai: { enabled: false, message: 'LLM proxy maintenance until 14:00 UTC' },
+          },
+        }),
+      );
+      await page.goto('/chat');
+      await expect(page.getByTestId('ai-off')).toBeVisible();
+      await expect(page.getByTestId('env-notice')).toBeVisible();
+      await audit(page, info, 'chat-ai-off', ['main', '[data-testid="env-notice"]']);
+    });
   });
 }

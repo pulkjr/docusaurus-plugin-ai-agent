@@ -1,0 +1,40 @@
+/* Environment-file notices: the site-wide `ai.message` bar and the "AI is off" panel. */
+.siteNotice {
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-4);
+  border-bottom: 1px solid var(--ifm-color-warning);
+  background: var(--ifm-color-warning-contrast-background);
+  color: var(--ifm-color-warning-contrast-foreground);
+  font-size: var(--ai-agent-font-sm);
+  line-height: var(--ai-agent-leading);
+  text-align: center;
+}
+.siteNoticeLabel {
+  font-weight: var(--ai-agent-weight-strong);
+}
+
+.offNotice {
+  max-width: 40rem;
+  margin: var(--ai-agent-space-4) 0;
+  padding: var(--ai-agent-space-3) var(--ai-agent-space-4);
+  border: 1px solid var(--ai-agent-border);
+  border-left: 3px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ai-agent-surface);
+  font-size: var(--ai-agent-font-md);
+  line-height: var(--ai-agent-leading);
+}
+.offTitle {
+  margin: 0 0 var(--ai-agent-space-1);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.offText {
+  margin: 0 0 var(--ai-agent-space-1);
+  color: var(--ai-agent-text-muted);
+}
+.offText:last-child {
+  margin-bottom: 0;
+}
+/* Links in running text are told apart by more than colour (WCAG 1.4.1). */
+.offText a {
+  text-decoration: underline;
+}

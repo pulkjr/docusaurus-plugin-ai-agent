@@ -1,0 +1,26 @@
+/* About page: environment status. Only --ai-agent-* tokens and Infima vars. */
+.page {
+  width: 100%;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 2rem var(--ai-agent-space-4) 4rem;
+  font-size: var(--ai-agent-font-md);
+  line-height: var(--ai-agent-leading);
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--ai-agent-space-1) var(--ai-agent-space-4);
+  margin: 0;
+}
+.facts dt {
+  font-weight: var(--ai-agent-weight-strong);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.h2 {
+  font-size: var(--ai-agent-font-lg);
+  font-weight: var(--ai-agent-weight-strong);
+}

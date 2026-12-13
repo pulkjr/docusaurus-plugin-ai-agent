@@ -84,3 +84,11 @@
     flex-basis: 100%;
   }
 }
+
+/* AI off in this environment: a plain notice page. */
+.offPage {
+  width: 100%;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 2rem var(--ai-agent-space-4) 4rem;
+}

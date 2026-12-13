@@ -7,6 +7,7 @@ import type {
   WorklogOptions,
 } from './shared/types.js';
 import { AGENT_TOOL_NAMES, BUILTIN_MILESTONE_IDS, BUILTIN_PERSONA_IDS } from './shared/types.js';
+import { DEFAULT_ENV_FILE } from './shared/envFile.js';
 
 export interface BoostRule {
   frontMatterKey: string;
@@ -16,7 +17,19 @@ export interface BoostRule {
 
 export interface PluginOptions {
   id?: string;
-  /** OpenAI-compatible base URL, e.g. https://llm.example.com/v1. Omit to disable AI (search only). */
+  /**
+   * Where the environment file (`ai-agent.env/v1`) is fetched from at runtime:
+   * relative to baseUrl, or an absolute path on the same server. It sets the LLM
+   * endpoint and everything else that differs per environment (plan D6).
+   */
+  envFile: string;
+  /** Route of the About page: environment status and why AI is off. */
+  aboutRoute: string;
+  /**
+   * OpenAI-compatible base URL, e.g. https://llm.example.com/v1. **`docusaurus start` only:**
+   * the dev server serves an environment file made from this and the other AI options.
+   * Production builds ignore it and read `envFile` at runtime.
+   */
   endpoint?: string;
   /** Default chat model id. */
   chatModel?: string;
@@ -117,6 +130,8 @@ export type Options = Partial<
 };
 
 export const DEFAULT_OPTIONS: Omit<PluginOptions, 'id'> = {
+  envFile: DEFAULT_ENV_FILE,
+  aboutRoute: '/about',
   apiKeyCheckPath: '/models',
   onboarding: 'first-visit',
   keyLockedMatcher: { statuses: [401, 403, 423], messagePattern: 'lock' },
@@ -131,6 +146,7 @@ export const DEFAULT_OPTIONS: Omit<PluginOptions, 'id'> = {
       '/chat',
       '/worklog',
       '/incident',
+      '/about',
       '**/tags',
       '/blog/archive',
       '/blog/page',
@@ -187,6 +203,14 @@ const perSeverity = Joi.alternatives(
 
 const schema = Joi.object<PluginOptions>({
   id: Joi.string(),
+  // Same server only: the file decides where API keys are sent.
+  envFile: Joi.string()
+    .pattern(
+      /^(?![a-z][a-z0-9+.-]*:)(?![/\\]{2})[^?#\s]+\.json$/i,
+      'same-server path to a .json file',
+    )
+    .default(DEFAULT_OPTIONS.envFile),
+  aboutRoute: route.default(DEFAULT_OPTIONS.aboutRoute),
   endpoint: Joi.string().uri({ scheme: ['http', 'https'] }),
   chatModel: Joi.string().when('endpoint', { is: Joi.exist(), then: Joi.required() }),
   embeddingModel: Joi.string(),

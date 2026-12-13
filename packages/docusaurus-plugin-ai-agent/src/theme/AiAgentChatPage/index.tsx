@@ -2,6 +2,8 @@ import React from 'react';
 import Layout from '@theme/Layout';
 import Head from '@docusaurus/Head';
 import { useAgent } from '../../client/agentStore.js';
+import { useAiConfig } from '../../client/config.js';
+import AiOffNotice from '../AiAgent/AiOffNotice.js';
 import ChatView from '../AiAgent/ChatView.js';
 import ChatList from '../AiAgent/ChatList.js';
 import ModelSelect from '../AiAgent/ModelSelect.js';
@@ -15,6 +17,20 @@ import styles from './styles.module.css';
  */
 export default function AiAgentChatPage() {
   const { newChat, openKeyModal, activeChat, chats } = useAgent();
+  const { aiEnabled } = useAiConfig();
+  if (!aiEnabled) {
+    return (
+      <Layout title="Docs agent" description="Ask the documentation agent">
+        <Head>
+          <meta name="robots" content="noindex" />
+        </Head>
+        <main className={styles.offPage}>
+          <h1>Docs agent</h1>
+          <AiOffNotice />
+        </main>
+      </Layout>
+    );
+  }
   return (
     <Layout title="Docs agent" description="Ask the documentation agent">
       <Head>

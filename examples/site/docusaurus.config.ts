@@ -2,13 +2,25 @@ import type { Config } from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 import type { Options as AiAgentOptions } from 'docusaurus-plugin-ai-agent';
 
-// The LLM endpoint is fixed at build time. Users supply their own API key in the browser.
-// Defaults target the local mock (npm run mock-llm). For a real LLM, see .env.example
-// and `npm run start:live`.
-const endpoint = process.env.AI_AGENT_ENDPOINT ?? 'http://localhost:4010/v1';
+// One build serves every environment (plan D6): a production build carries no endpoint.
+// Each server provides <baseUrl>_env/ai-agent.env.json instead (e2e uses e2e/env/).
+// These options are for `docusaurus start` only: the dev server turns them into an env
+// file. They default to the local mock (npm run mock-llm); for a real LLM see
+// .env.example and `npm run start:live`. Plugin options end up in the site bundle, so
+// none are set in a production build.
+const isDev = process.env.NODE_ENV === 'development';
 const modelAllowlist = process.env.AI_AGENT_MODEL_ALLOWLIST?.split(',')
   .map((m) => m.trim())
   .filter(Boolean);
+const devAi: AiAgentOptions = isDev
+  ? {
+      endpoint: process.env.AI_AGENT_ENDPOINT ?? 'http://localhost:4010/v1',
+      chatModel: process.env.AI_AGENT_MODEL ?? 'mock-gpt',
+      apiKeyUnlockUrl: process.env.AI_AGENT_UNLOCK_URL,
+      modelAllowlist: modelAllowlist?.length ? modelAllowlist : undefined,
+      apiKeyCheckPath: process.env.AI_AGENT_KEY_CHECK_PATH || undefined,
+    }
+  : {};
 
 const config: Config = {
   title: 'Ops Docs (example)',
@@ -34,12 +46,8 @@ const config: Config = {
     [
       'docusaurus-plugin-ai-agent',
       {
-        endpoint,
-        chatModel: process.env.AI_AGENT_MODEL ?? 'mock-gpt',
+        ...devAi,
         apiKeyHelpUrl: '/docs/ai-agent/api-key',
-        apiKeyUnlockUrl: process.env.AI_AGENT_UNLOCK_URL ?? 'https://llm-proxy.example.com/unlock',
-        modelAllowlist: modelAllowlist?.length ? modelAllowlist : undefined,
-        apiKeyCheckPath: process.env.AI_AGENT_KEY_CHECK_PATH || undefined,
         index: {
           // Docs about the assistant itself shouldn't outrank runbooks in answers.
           boost: [

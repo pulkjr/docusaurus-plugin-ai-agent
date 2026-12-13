@@ -13,3 +13,4 @@ blob-report/
 !.env.example
 .DS_Store
 npm-debug.log*
+.live-env/
