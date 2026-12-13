@@ -258,13 +258,13 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 
 **Done** (all pushed to `main`; CI, Security, CodeQL and Scorecard are green on each):
 
-| Item          | Commit        | Notes                                                                                                                                                    |
-| ------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 0       | `4a39505`     | See "Phase 0 status" above.                                                                                                                              |
-| Node 26 floor | `f6a9bc5`     | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                 |
-| A3            | `ac9c50f`     | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status". |
-| A5            | `c91cbdb`     | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                  |
-| B1/B2         | (this commit) | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".             |
+| Item          | Commit    | Notes                                                                                                                                                    |
+| ------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 0       | `4a39505` | See "Phase 0 status" above.                                                                                                                              |
+| Node 26 floor | `f6a9bc5` | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                 |
+| A3            | `ac9c50f` | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status". |
+| A5            | `c91cbdb` | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                  |
+| B1/B2         | `9c10659` | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".             |
 
 **Next, in order:**
 
