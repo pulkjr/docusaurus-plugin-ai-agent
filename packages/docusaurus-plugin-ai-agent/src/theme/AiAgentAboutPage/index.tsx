@@ -3,6 +3,7 @@ import Layout from '@theme/Layout';
 import Head from '@docusaurus/Head';
 import { useAiConfig } from '../../client/config.js';
 import AiOffNotice from '../AiAgent/AiOffNotice.js';
+import SiteData from './SiteData.js';
 import styles from './styles.module.css';
 
 function hostOf(url?: string): string {
@@ -61,6 +62,7 @@ export default function AiAgentAboutPage() {
             </ul>
           </section>
         ) : null}
+        <SiteData />
       </main>
     </Layout>
   );

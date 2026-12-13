@@ -40,6 +40,7 @@ import { runAgent } from './llm/agentLoop.js';
 import { buildSystemPrompt, type PromptContext } from './llm/prompts.js';
 import { createToolImpls, TOOL_DEFINITIONS } from './llm/tools.js';
 import { toApiError, type ApiError } from './llm/errors.js';
+import { checkKey } from './llm/chatClient.js';
 import type { ChatMessage } from './llm/types.js';
 import { renderSkill } from './skills/render.js';
 import { trackedLabel } from './useWorklog.js';
@@ -48,6 +49,9 @@ import { incidentContext } from './incidentReport.js';
 import { MAX_AGENT_ANSWER, setFields } from './incident.js';
 import { AGENT_TOOL_NAMES, type Skill } from '../shared/types.js';
 import { onSiteStorage } from './siteStorage.js';
+
+/** How often the stored key is re-checked at most (on load and on window focus). */
+const KEY_RECHECK_MS = 5 * 60_000;
 
 export type { Chat, Place, ToolActivity, UiMessage } from './chats.js';
 
@@ -511,7 +515,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const retry = useCallback(() => {
     const { activeId } = stateRef.current;
     const req = lastRequests.current.get(activeId);
-    if (!req || aborts.current.has(activeId)) return;
+    // A key problem found by the background check: retry means "check again".
+    if (!req) return void recheckKey.current(true);
+    if (aborts.current.has(activeId)) return;
     // Drop the failed user/assistant pair, then re-send with the SAME stored key.
     updateChat(activeId, (c) => {
       const msgs = [...c.messages];
@@ -631,6 +637,52 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     if (dismiss) keyStore.dismissOnboarding();
     setKeyModalOpen(false);
   }, []);
+
+  // Re-validate the stored key on load and when the window regains focus (plan A2), so
+  // a key locked or revoked overnight shows up before the next question, not after it.
+  // The key is never deleted here; the banner offers unlock or replace.
+  const lastKeyCheck = useRef(0);
+  const recheckKey = useRef<(force?: boolean) => void>(() => undefined);
+  useEffect(() => {
+    if (!config.aiEnabled || !config.endpoint) return;
+    const endpoint = config.endpoint;
+    let alive = true;
+    const isKeyError = (e: ApiError | null) => e?.kind === 'invalidKey' || e?.kind === 'keyLocked';
+    const check = (force = false) => {
+      const key = keyStore.getKey();
+      if (!key || document.visibilityState === 'hidden') return;
+      if (!force && Date.now() - lastKeyCheck.current < KEY_RECHECK_MS) return;
+      lastKeyCheck.current = Date.now();
+      checkKey(
+        { endpoint, apiKey: key, keyLockedMatcher: config.keyLockedMatcher },
+        config.apiKeyCheckPath,
+      ).then(
+        () => {
+          if (!alive) return;
+          setErrors((e) => Object.fromEntries(Object.entries(e).filter(([, v]) => !isKeyError(v))));
+        },
+        (err: unknown) => {
+          const e = toApiError(err);
+          if (alive && isKeyError(e)) setError(stateRef.current.activeId, e);
+        },
+      );
+    };
+    recheckKey.current = check;
+    check(true); // page load, or a new key
+    const onFocus = () => check();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [
+    config.aiEnabled,
+    config.endpoint,
+    config.apiKeyCheckPath,
+    config.keyLockedMatcher,
+    apiKey,
+    setError,
+  ]);
 
   // When a key is (re)entered after a send was blocked or failed, clear stale key errors.
   useEffect(() => {

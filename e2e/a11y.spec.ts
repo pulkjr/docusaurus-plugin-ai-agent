@@ -259,5 +259,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('secret-warning')).toBeVisible();
       await audit(page, info, 'secret-warning-composer', ['main']);
     });
+
+    test('about page: clear all AI data, confirm with an open incident', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'Storage latency');
+      await page.goto('/about');
+      await page.getByRole('button', { name: 'Clear all AI data…' }).click();
+      await expect(page.getByTestId('clear-confirm')).toBeVisible();
+      await audit(page, info, 'clear-confirm', ['main']);
+      await page.getByRole('button', { name: 'Yes, clear all AI data' }).click();
+      await expect(page.getByText(/^Cleared \d+ items?/)).toBeVisible();
+      await audit(page, info, 'cleared', ['main']);
+    });
   });
 }

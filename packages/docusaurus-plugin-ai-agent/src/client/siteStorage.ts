@@ -260,3 +260,85 @@ export function readRecord<T>(
   quarantine(store, key, 'unexpected shape');
   return undefined;
 }
+
+// ---------- Clear all AI data (plan A2, D3) ----------
+
+/** Keys this site owns in `base`: its prefix, plus un-prefixed keys if it holds the legacy claim. */
+export function siteOwnedKeys(base: Storage, baseUrl = siteBaseUrl): string[] {
+  const prefix = sitePrefix(baseUrl);
+  const legacy = base.getItem(LEGACY_CLAIM_KEY) === baseUrl;
+  const out: string[] = [];
+  for (let i = 0; i < base.length; i++) {
+    const k = base.key(i);
+    if (k && (k.startsWith(prefix) || (legacy && k.startsWith(PLAIN)))) out.push(k);
+  }
+  return out;
+}
+
+/**
+ * Removes everything this site stored in `base` (D3: "Clear all AI data"). Other
+ * sites on the origin keep their data. The legacy claim stays, so another site
+ * can't adopt un-prefixed keys that reappear later. Returns how many were removed.
+ */
+export function clearSiteData(base: Storage, baseUrl = siteBaseUrl): number {
+  const keys = siteOwnedKeys(base, baseUrl);
+  for (const k of keys) base.removeItem(k);
+  return keys.length;
+}
+
+export const BACKUP_SCHEMA = 'ai-agent.backup/v1';
+/** Never in a backup: the key is personal and is re-entered after clearing. */
+const NOT_BACKED_UP = new Set([`${PLAIN}apiKey`]);
+
+export interface SiteBackup {
+  schema: typeof BACKUP_SCHEMA;
+  exportedAt: string;
+  site: string;
+  /** Plain key (`ai-agent:…`) → stored value, parsed when it is JSON. */
+  local: Record<string, unknown>;
+  session: Record<string, unknown>;
+}
+
+function dump(base: Storage | undefined, baseUrl: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!base) return out;
+  for (const raw of siteOwnedKeys(base, baseUrl)) {
+    const plain = unscopeKey(raw, baseUrl) ?? raw;
+    if (NOT_BACKED_UP.has(plain)) continue;
+    const value = base.getItem(raw);
+    if (value === null) continue;
+    try {
+      out[plain] = JSON.parse(value) as unknown;
+    } catch {
+      out[plain] = value;
+    }
+  }
+  return out;
+}
+
+/** Everything this site keeps in the browser except the API key, for a backup before clearing. */
+export function siteBackup(
+  local: Storage | undefined,
+  session: Storage | undefined,
+  siteUrl: string,
+  baseUrl = siteBaseUrl,
+  now = Date.now(),
+): SiteBackup {
+  return {
+    schema: BACKUP_SCHEMA,
+    exportedAt: new Date(now).toISOString(),
+    site: siteUrl,
+    local: dump(local, baseUrl),
+    session: dump(session, baseUrl),
+  };
+}
+
+/** The browser's raw storage (not scoped), or undefined during SSR or when blocked. */
+export function rawStorage(kind: 'local' | 'session'): Storage | undefined {
+  try {
+    if (typeof window === 'undefined') return undefined;
+    return kind === 'local' ? window.localStorage : window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
