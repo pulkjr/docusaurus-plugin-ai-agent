@@ -5,6 +5,7 @@ import { keyStore } from '../src/client/keyStore.js';
 import { copyText, downloadJson, downloadText } from '../src/client/outbound.js';
 import { mailtoHref } from '../src/client/ownerEmail.js';
 import { maskMessages, streamChat } from '../src/client/llm/chatClient.js';
+import { classifyHttpError } from '../src/client/llm/errors.js';
 
 const KEY = 'opaqueProxyTok3n';
 
@@ -34,6 +35,50 @@ describe('maskSecrets scrubs the key this browser holds', () => {
     keyStore.setKey(KEY);
     keyStore.forgetKey();
     expect(maskSecrets(`still ${KEY}`)).toBe(`still ${KEY}`);
+  });
+});
+
+describe('key straddling the error truncation point', () => {
+  it('leaves no fragment of the key when it sits at offset 490', () => {
+    keyStore.setKey(KEY);
+    const body = 'x'.repeat(490) + KEY + ' tail';
+    const err = classifyHttpError(500, body, { statuses: [423], messagePattern: 'lock' });
+    for (let n = 4; n <= KEY.length; n++) expect(err.message).not.toContain(KEY.slice(0, n));
+  });
+
+  it('matches percent-escapes in either case', () => {
+    keyStore.setKey('has space&key+1');
+    expect(maskSecrets('a has%20space%26key%2B1 b')).toBe('a **** b');
+    expect(maskSecrets('a has%20space%26key%2b1 b')).toBe('a **** b');
+    expect(maskSecrets('a has space&key+1 b')).toBe('a **** b');
+  });
+});
+
+describe('stream cancellation', () => {
+  it('cancels the body after [DONE]', async () => {
+    const cancel = vi.fn();
+    const enc = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n'));
+      },
+      cancel,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })),
+    );
+    const turn = await streamChat({
+      conn: {
+        endpoint: 'https://llm.example/v1',
+        apiKey: KEY,
+        keyLockedMatcher: { statuses: [423], messagePattern: 'lock' },
+      },
+      model: 'm',
+      messages: [],
+    });
+    expect(turn.content).toBe('hi');
+    expect(cancel).toHaveBeenCalled();
   });
 });
 

@@ -126,6 +126,8 @@ test('slow answer: elapsed time and Cancel after 20 s, and Cancel stops it', asy
   await expect(page.getByRole('status').filter({ hasText: 'taking a while' })).toHaveCount(1);
   await expect(status.locator('[aria-live]')).toHaveCount(0);
   await status.getByRole('button', { name: 'Cancel' }).click();
+  // The status area unmounts itself: focus moves to the composer, not <body>.
+  await expect(page.getByLabel('Message the docs agent')).toBeFocused();
   await expect(page.getByText('Stopped.')).toBeVisible();
   await expect(status).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -144,6 +146,9 @@ test('a question sent mid-run is queued, a second is refused, and the first is s
   await ask(page, `${b} second question`);
   const chip = page.getByTestId('queued-question');
   await expect(chip).toContainText('Queued — will send when the current answer finishes');
+  // The announcement goes into an always-mounted status region, not the chip itself.
+  await expect(page.getByTestId('queued-announce')).toContainText('Queued — will send');
+  await expect(chip.locator('[role="status"]')).toHaveCount(0);
   await expect(chip).toContainText(b);
   const box = page.getByLabel('Message the docs agent');
   await expect(box).toHaveValue('');
@@ -156,6 +161,7 @@ test('a question sent mid-run is queued, a second is refused, and the first is s
   // Removing the queued question frees the slot.
   await chip.getByRole('button', { name: 'Remove queued question' }).click();
   await expect(chip).toHaveCount(0);
+  await expect(box).toBeFocused();
   await box.press('Enter');
   await expect(chip).toContainText(c);
   await expect(alert(page, 'One question is already queued')).toHaveCount(0);
@@ -185,6 +191,7 @@ test('a queued question is kept, not dropped, when the answer ahead of it is sto
   await expect(chip).toContainText('Not sent — the answer ahead of it was stopped.');
   expect(await firstRoundRequests(page, b)).toBe(0);
   await chip.getByRole('button', { name: 'Send now' }).click();
+  await expect(page.getByLabel('Message the docs agent')).toBeFocused();
   await expect(page.getByText(ANSWER).first()).toBeVisible();
   await expect(chip).toHaveCount(0);
   expect(await firstRoundRequests(page, b)).toBe(1);

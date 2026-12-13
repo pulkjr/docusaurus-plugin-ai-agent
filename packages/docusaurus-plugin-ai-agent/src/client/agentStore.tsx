@@ -134,7 +134,7 @@ export interface AgentContextValue {
    * Switch to the chat linked to an incident (creating and linking one if
    * needed) and open the agent panel. Optionally send a first request.
    */
-  openIncidentChat: (incidentId: string, req?: SendRequest) => void;
+  openIncidentChat: (incidentId: string, req?: SendRequest) => SendResult | undefined;
   /** Composer draft, shared so quick actions / search can pre-fill it. */
   draft: string;
   setDraft: (text: string) => void;
@@ -215,6 +215,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     queuesRef.current = next;
     setQueues(next);
   }, []);
+  const dispatchRef = useRef<(req: SendRequest, chatId: string) => void>(() => undefined);
   const executeRef = useRef<(req: SendRequest, chatId: string) => Promise<void>>(
     async () => undefined,
   );
@@ -552,7 +553,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         completed ? 'completed' : stopped ? 'stopped' : 'failed',
       );
       commitQueues(next.queues);
-      if (next.send) void executeRef.current(next.send, chatId);
+      // Through dispatch, so a queued navigating skill (/next) still opens its step.
+      if (next.send) dispatchRef.current(next.send, chatId);
     },
     [
       config,
@@ -599,6 +601,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     },
     [execute, config.dataPath, history],
   );
+  dispatchRef.current = dispatch;
 
   const send = useCallback(
     (req: SendRequest): SendResult => {
@@ -725,9 +728,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   );
 
   const openIncidentChat = useCallback(
-    (incidentId: string, req?: SendRequest) => {
+    (incidentId: string, req?: SendRequest): SendResult | undefined => {
       const inc = incidents.get(incidentId);
-      if (!inc) return;
+      if (!inc) return undefined;
       const title = `${inc.ref}: ${inc.title}`.slice(0, 80);
       const cur = stateRef.current;
       const existing = inc.chatId ? cur.chats[inc.chatId] : undefined;
@@ -751,13 +754,16 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       if (req) {
         const pinned = { ...req, contextPath: window.location.pathname };
         if (aborts.current.has(chatId) || navigating.current.has(chatId)) {
-          commitQueues(enqueue(queuesRef.current, chatId, pinned).queues);
-        } else {
-          void execute(pinned, chatId);
+          const r = enqueue(queuesRef.current, chatId, pinned);
+          commitQueues(r.queues);
+          return r.result;
         }
+        dispatch(pinned, chatId);
+        return 'sent';
       }
+      return undefined;
     },
-    [execute, switchChat, commitQueues],
+    [dispatch, switchChat, commitQueues],
   );
 
   const openKeyModal = useCallback(() => setKeyModalOpen(true), []);

@@ -91,7 +91,12 @@ else {
     try {
       $f = Join-Path $tmp 'ai-agent.env.json'
       [IO.File]::WriteAllText($f, $e.Content, (New-Object Text.UTF8Encoding($false)))
-      $out = & node $cli validate-env $f 2>&1 | Out-String
+      # Windows PowerShell 5.1 turns native stderr into a terminating error under 'Stop'.
+      # Relax it around the call and rely on $LASTEXITCODE.
+      $prevEap = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      try { $out = & node $cli validate-env $f 2>&1 | Out-String }
+      finally { $ErrorActionPreference = $prevEap }
       if ($LASTEXITCODE -eq 0) { Pass 'environment file validates (validate-env)'; $envOk = $true }
       else { Fail ("environment file does not validate: " + ($out -replace '\s+', ' ').Trim()) }
     } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }

@@ -1,5 +1,6 @@
 import React, { useSyncExternalStore } from 'react';
 import { dismissFreshness, getFreshness, subscribeFreshness } from '../../client/freshness.js';
+import { focusMain } from '../../client/focus.js';
 import Button from './Button.js';
 import styles from './envNotice.module.css';
 
@@ -12,19 +13,28 @@ const SERVER: ReturnType<typeof getFreshness> = { visible: false, version: null 
  */
 export default function DocsUpdatedNotice() {
   const { visible } = useSyncExternalStore(subscribeFreshness, getFreshness, () => SERVER);
-  if (!visible) return null;
+  // The status region stays mounted (empty) so the text written into it is announced.
   return (
-    <div
-      className={styles.updateNotice}
-      role="status"
-      aria-live="polite"
-      data-testid="docs-updated"
-    >
-      <span>Docs updated.</span>
-      <Button variant="primary" onClick={() => window.location.reload()}>
-        Reload
-      </Button>
-      <Button onClick={dismissFreshness}>Dismiss</Button>
-    </div>
+    <>
+      <div role="status" className={styles.visuallyHidden}>
+        {visible ? 'Docs updated. Reload the page to see the changes.' : ''}
+      </div>
+      {visible && (
+        <div className={styles.updateNotice} data-testid="docs-updated">
+          <span>Docs updated.</span>
+          <Button variant="primary" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+          <Button
+            onClick={() => {
+              dismissFreshness();
+              focusMain();
+            }}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
+    </>
   );
 }

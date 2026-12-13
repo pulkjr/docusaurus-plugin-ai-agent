@@ -133,7 +133,8 @@ test('a rebuild mid-session shows the prompt, search uses the new docs, old file
     await fireFocus(page);
     await expect(notice).toBeVisible({ timeout: 500 });
   }).toPass({ timeout: 15_000 });
-  await expect(notice).toHaveAttribute('role', 'status');
+  // Announced through an always-mounted polite status region, not the notice itself.
+  await expect(page.getByRole('status').filter({ hasText: 'Docs updated. Reload' })).toHaveCount(1);
   await expect(notice).toContainText('Docs updated');
 
   const search = page.getByRole('combobox', { name: 'Search the docs' });
@@ -152,6 +153,8 @@ test('a rebuild mid-session shows the prompt, search uses the new docs, old file
   // Dismissal lasts until the next version.
   await notice.getByRole('button', { name: 'Dismiss' }).click();
   await expect(notice).toHaveCount(0);
+  // The notice unmounted itself: focus moved to the main landmark, not <body>.
+  await expect(page.locator('main')).toBeFocused();
   await page.clock.fastForward(61_000);
   await fireFocus(page);
   await expect(notice).toHaveCount(0);

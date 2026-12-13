@@ -27,7 +27,9 @@ case "$URL" in */) ;; *) URL="$URL/" ;; esac
 ORIGIN=$(printf '%s' "$URL" | sed -E 's#^([a-zA-Z]+://[^/]+).*#\1#')
 
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT INT TERM
+trap 'rm -rf "$TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 FAILS=0
 pass() { echo "PASS  $1"; }
 skip() { echo "SKIP  $1"; }
@@ -135,8 +137,10 @@ else
   else pass "CORS preflight: $CODE, Access-Control-Allow-Origin: $ACAO"; fi
 
   if [ -n "${AI_AGENT_SMOKE_KEY:-}" ]; then
-    # Header via a config file on stdin so the key never appears in the process list.
-    printf 'header = "Authorization: Bearer %s"\n' "$AI_AGENT_SMOKE_KEY" > "$TMP/auth.conf"
+    # Header via a temp config file (curl -K) so the key never appears in the process list.
+    # Escape \ and " for curl's config syntax; the key goes through stdin, not argv.
+    KEY_ESC=$(printf '%s' "$AI_AGENT_SMOKE_KEY" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+    printf 'header = "Authorization: Bearer %s"\n' "$KEY_ESC" > "$TMP/auth.conf"
     fetch models -K "$TMP/auth.conf" -H "Origin: $ORIGIN" "$ENDPOINT/models"
   else
     fetch models -H "Origin: $ORIGIN" "$ENDPOINT/models"

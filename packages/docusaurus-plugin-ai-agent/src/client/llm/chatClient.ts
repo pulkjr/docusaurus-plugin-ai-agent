@@ -164,6 +164,7 @@ async function attempt(
   arm('first', limits.firstTokenMs);
 
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let exhausted = false;
   try {
     const res = await fetch(`${conn.endpoint}/chat/completions`, {
       method: 'POST',
@@ -231,7 +232,10 @@ async function attempt(
     let done = false;
     while (!done) {
       const { value, done: streamDone } = await reader.read();
-      if (streamDone) break;
+      if (streamDone) {
+        exhausted = true;
+        break;
+      }
       progress.started = true;
       arm('idle', limits.idleMs);
       for (const ev of parser.push(decoder.decode(value, { stream: true }))) {
@@ -249,6 +253,8 @@ async function attempt(
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onUserAbort);
+    // [DONE] or an error mid-stream leaves the connection open: cancel it.
+    if (reader && !exhausted) await reader.cancel().catch(() => undefined);
     reader?.releaseLock();
   }
 }

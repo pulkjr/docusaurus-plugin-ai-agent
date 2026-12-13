@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAgent, useRunClock } from '../../client/agentStore.js';
+import { focusComposer } from '../../client/focus.js';
 import { formatElapsed } from '../../client/llm/resilience.js';
 import Button from './Button.js';
 import styles from './styles.module.css';
@@ -36,7 +37,14 @@ export default function RunStatus() {
               ? `Rate limited — retrying in ${secondsLeft ?? 0}s`
               : `${answering ? 'Still answering…' : 'Waiting for the LLM…'} ${formatElapsed(elapsedMs)}`}
           </span>
-          <Button onClick={stop}>Cancel</Button>
+          <Button
+            onClick={() => {
+              stop();
+              focusComposer();
+            }}
+          >
+            Cancel
+          </Button>
         </div>
       )}
     </>

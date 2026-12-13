@@ -122,6 +122,19 @@ export function findSecrets(text: string): string[] {
 /** Shorter keys would mask ordinary words, so they are left to the shape patterns. */
 const MIN_KNOWN_LENGTH = 8;
 
+/** Matches the encoded key; %XX escapes may be upper or lower case, the rest is exact. */
+function encodedKeyRe(encoded: string): RegExp {
+  const src = encoded
+    .split(/(%[0-9A-Fa-f]{2})/)
+    .map((part) =>
+      /^%[0-9A-Fa-f]{2}$/.test(part)
+        ? `%(?:${part.slice(1).toUpperCase()}|${part.slice(1).toLowerCase()})`
+        : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    )
+    .join('');
+  return new RegExp(src, 'g');
+}
+
 /**
  * The key this browser holds, read when masking so a rotated key is picked up at
  * once. Its exact text and its URL-encoded form become ****, whatever they look
@@ -138,7 +151,7 @@ function maskKnownKey(text: string): string {
   if (!key || key.length < MIN_KNOWN_LENGTH) return text;
   let s = text.split(key).join(STARS);
   const encoded = encodeURIComponent(key);
-  if (encoded !== key) s = s.split(encoded).join(STARS);
+  if (encoded !== key) s = s.replace(encodedKeyRe(encoded), STARS);
   return s;
 }
 

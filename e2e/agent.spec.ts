@@ -30,7 +30,7 @@ test.describe('search (no API key)', () => {
     await expect(
       page.getByRole('link', { name: 'Restart vCenter services' }).first(),
     ).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('found');
+    await expect(page.getByRole('status').filter({ hasText: 'found' })).toContainText('found');
   });
 
   test('Enter opens the top result when no key is saved', async ({ page }) => {
@@ -179,6 +179,33 @@ test.describe('chat page, skills and procedures', () => {
     expect(system).toContain('opened step 2 of 4');
     // The panel stays open on the new page, showing the new position.
     await expect(panel.getByText('Step 2 of 4')).toBeVisible();
+  });
+
+  test('a /next queued behind a running answer still opens the next step', async ({ page }) => {
+    // Hold the first answer so a run is active while /next is queued.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    await page.route('**/chat/completions', async (route) => {
+      if (calls++ === 0) await gate;
+      await route.continue();
+    });
+    await page.goto('/docs/procedures/patch-esxi-host/prechecks');
+    await page.getByRole('button', { name: 'Open docs agent' }).click();
+    const panel = page.getByRole('dialog', { name: 'Docs agent' });
+    const box = panel.getByLabel('Message the docs agent');
+    await box.fill('what is N+1');
+    await box.press('Enter');
+    await expect.poll(() => calls).toBe(1);
+    await box.fill('/next');
+    await box.press('Enter');
+    await expect(panel.getByTestId('queued-question')).toContainText('/next');
+    await expect(page).toHaveURL(/\/patch-esxi-host\/prechecks$/);
+
+    release();
+    await expect(page).toHaveURL(/\/patch-esxi-host\/enter-maintenance-mode$/);
+    await expect(panel.getByText('Step 2 of 4')).toBeVisible();
+    await expect.poll(() => calls).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -339,7 +366,9 @@ test.describe('incident mode', () => {
     await expect(clock).toBeVisible();
     await panel.getByLabel('Log a note to the incident timeline').fill('t: vpxd stopped on vc01');
     await panel.getByRole('button', { name: 'Log', exact: true }).click();
-    await expect(panel.getByRole('status')).toContainText('Logged as Triage');
+    await expect(panel.getByRole('status').filter({ hasText: 'Logged as' })).toContainText(
+      'Logged as Triage',
+    );
     await box.fill('/note m: restarted vpxd');
     await box.press('Enter');
     await expect(panel).toContainText('Logged to the incident timeline as Mitigation');
@@ -492,7 +521,9 @@ test.describe('incident mode', () => {
     );
     await page.getByLabel('Ask the Mock storage SME').fill('/note t: paths dead on esx01');
     await page.getByLabel('Ask the Mock storage SME').press('Enter');
-    await expect(page.getByRole('status')).toContainText('Logged to the timeline as Triage');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Logged to the timeline' }),
+    ).toContainText('Logged to the timeline as Triage');
 
     // The header shortcut asks the comms lead and switches to its conversation.
     await page.getByRole('button', { name: 'Draft status update' }).click();

@@ -114,7 +114,12 @@ export default function MilestoneItem({
             <Button
               variant="ghost"
               onClick={() => {
-                openIncidentChat(inc.id);
+                if (openIncidentChat(inc.id) === 'queueFull') {
+                  setError(
+                    'One question is already queued. Remove it or wait for the answer, then try again.',
+                  );
+                  return;
+                }
                 setDraft(`/${skill.command} `);
                 onAction?.();
               }}

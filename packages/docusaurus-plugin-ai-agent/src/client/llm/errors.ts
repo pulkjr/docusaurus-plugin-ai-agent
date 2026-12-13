@@ -70,7 +70,7 @@ export function classifyHttpError(
   body: string,
   matcher: KeyLockedMatcher,
 ): ApiError {
-  const msg = maskSecrets(errorMessageFromBody(body).slice(0, 500)) || `HTTP ${status}`;
+  const msg = maskSecrets(errorMessageFromBody(body)).slice(0, 500) || `HTTP ${status}`;
   let locked: boolean;
   try {
     locked =
