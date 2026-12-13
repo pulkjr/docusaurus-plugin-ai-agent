@@ -65,16 +65,21 @@
     "@docusaurus/core": "^3.10.2",
     "@docusaurus/module-type-aliases": "^3.10.2",
     "@docusaurus/theme-classic": "^3.10.2",
+    "@docusaurus/theme-common": "^3.10.2",
     "@docusaurus/types": "^3.10.2"
   },
   "peerDependencies": {
     "@docusaurus/core": "^3.5.0",
     "@docusaurus/theme-classic": "^3.5.0",
+    "@docusaurus/theme-common": "^3.5.0",
     "react": "^18.0.0 || ^19.0.0",
     "react-dom": "^18.0.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "@docusaurus/theme-classic": {
+      "optional": true
+    },
+    "@docusaurus/theme-common": {
       "optional": true
     }
   }

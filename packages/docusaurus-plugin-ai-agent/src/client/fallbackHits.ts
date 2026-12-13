@@ -69,3 +69,22 @@ export function showFallbackHits(state: {
   if (!state.count) return false;
   return state.running ? state.slow : state.failed;
 }
+
+/**
+ * Per-chat run tokens. `next` starts a new run (and invalidates older ones); a result
+ * that arrives late checks `isCurrent` and is dropped when something newer started or
+ * cleared the hits.
+ */
+export function createRunGuard() {
+  const gen = new Map<string, number>();
+  return {
+    next(id: string): number {
+      const g = (gen.get(id) ?? 0) + 1;
+      gen.set(id, g);
+      return g;
+    },
+    isCurrent(id: string, token: number): boolean {
+      return gen.get(id) === token;
+    },
+  };
+}

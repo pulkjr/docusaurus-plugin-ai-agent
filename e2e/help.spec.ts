@@ -56,7 +56,6 @@ test.describe('help (plan C4)', () => {
   }) => {
     await prime(page, '/docs/intro');
     const dialog = await pressHelpKey(page);
-    await expect(dialog).toHaveAttribute('aria-modal', 'true');
     await expect(dialog.getByRole('heading', { name: DIALOG })).toBeVisible();
     for (const h of ['Commands', 'Note prefixes', 'Hotkeys'])
       await expect(dialog.getByRole('heading', { name: h, exact: true })).toBeVisible();
@@ -88,6 +87,24 @@ test.describe('help (plan C4)', () => {
     await expect(dialog).toBeHidden();
     await expect(opener).toBeFocused();
     await expect(page.getByRole('dialog', { name: 'Docs agent' })).toBeVisible();
+  });
+
+  test('Esc over the help dialog leaves the tracker panel open and returns focus to the opener', async ({
+    page,
+  }) => {
+    await prime(page, '/docs/intro');
+    const opener = page.getByRole('button', { name: /^Tracked work/ });
+    await opener.click();
+    const tracker = page.getByRole('dialog', { name: /^Tracked work/ });
+    await expect(tracker).toBeVisible();
+    const dialog = await pressHelpKey(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(tracker).toBeVisible();
+    await expect(opener).toBeFocused();
+    // With the help dialog closed, Esc closes the panel as before.
+    await page.keyboard.press('Escape');
+    await expect(tracker).toBeHidden();
   });
 
   test('? typed in the composer is just a character', async ({ page }) => {
@@ -138,7 +155,7 @@ test.describe('note controls (plan C5)', () => {
     expect(top).toBeLessThan(844);
 
     await toggle.click();
-    const hide = page.getByRole('button', { name: 'Hide note controls' });
+    const hide = page.getByRole('button', { name: 'Show note controls' });
     await expect(hide).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Record output' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Suggest an improvement' })).toBeVisible();
@@ -147,7 +164,7 @@ test.describe('note controls (plan C5)', () => {
     await page.reload();
     await expect(page.getByRole('button', { name: 'Record output' }).first()).toBeVisible();
 
-    await page.getByRole('button', { name: 'Hide note controls' }).click();
+    await page.getByRole('button', { name: 'Show note controls' }).click();
     await expect(page.getByRole('button', { name: 'Record output' })).toHaveCount(0);
   });
 
@@ -160,7 +177,7 @@ test.describe('note controls (plan C5)', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     const card = page.locator('[data-ai-agent-notes] li').filter({ hasText: 'vpxd stopped' });
     await expect(card).toBeVisible();
-    await page.getByRole('button', { name: 'Hide note controls' }).click();
+    await page.getByRole('button', { name: 'Show note controls' }).click();
     await expect(card).toBeVisible();
     await expect(page.getByRole('button', { name: 'Record output' })).toHaveCount(0);
   });

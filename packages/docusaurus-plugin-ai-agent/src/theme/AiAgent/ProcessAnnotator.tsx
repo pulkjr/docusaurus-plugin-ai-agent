@@ -278,7 +278,7 @@ export default function ProcessAnnotator(): React.JSX.Element | null {
               {notes.length > 0 && ` · ${notes.filter((n) => !n.struck).length} on this page`}
             </span>
             <Button variant="ghost" onClick={toggleShow} aria-pressed={show}>
-              {show ? 'Hide note controls' : 'Show note controls'}
+              Show note controls
             </Button>
             {show && toolbar('page')}
             {here.length > 0 && <Cards notes={here} />}

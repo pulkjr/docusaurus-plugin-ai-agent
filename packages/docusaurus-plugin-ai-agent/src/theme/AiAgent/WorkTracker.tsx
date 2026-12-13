@@ -9,6 +9,7 @@ import { doneCount, isComplete, nextStep, resumeUrl, type Run } from '../../clie
 import StepChecklist from './StepChecklist.js';
 import { buttonClass, IconButton } from './Button.js';
 import { ChecklistIcon, CloseIcon } from './icons.js';
+import { isAnotherDialogOpen } from '../../client/focus.js';
 import styles from './styles.module.css';
 
 const RING_R = 16;
@@ -72,7 +73,9 @@ export default function WorkTracker() {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isAnotherDialogOpen()) setOpen(false);
+    };
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };

@@ -15,6 +15,7 @@ import { IconButton } from './Button.js';
 import { CloseIcon } from './icons.js';
 import MilestoneItem from './MilestoneItem.js';
 import PinPage from './PinPage.js';
+import { isAnotherDialogOpen } from '../../client/focus.js';
 import styles from './styles.module.css';
 
 /**
@@ -37,7 +38,9 @@ export default function IncidentClock() {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isAnotherDialogOpen()) setOpen(false);
+    };
     const onDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };

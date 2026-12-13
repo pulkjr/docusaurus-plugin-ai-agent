@@ -25,3 +25,11 @@ export function focusMain(): void {
   }
   main.focus({ preventScroll: true });
 }
+
+/**
+ * True while a native modal dialog (help, API key, close-out) is open. Escape belongs to
+ * that dialog then, so a panel behind it must not close on the same key press.
+ */
+export function isAnotherDialogOpen(): boolean {
+  return Boolean(document.querySelector('dialog[open]'));
+}

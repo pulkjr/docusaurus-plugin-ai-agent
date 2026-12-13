@@ -48,7 +48,6 @@ export default function HelpDialog() {
       ref={dialogRef}
       className={`${styles.modal} ${styles.helpDialog}`}
       aria-labelledby={titleId}
-      aria-modal="true"
       onCancel={(e) => {
         e.preventDefault();
         closeHelp();
@@ -75,7 +74,12 @@ export default function HelpDialog() {
       {helpOpen && (
         <>
           <h2 id={titleId}>Keyboard shortcuts and commands</h2>
-          <div className={styles.helpScroll} tabIndex={0} role="region" aria-labelledby={titleId}>
+          <div
+            className={styles.helpScroll}
+            tabIndex={0}
+            role="region"
+            aria-label="Commands and shortcuts list"
+          >
             <HelpList headingLevel={3} />
           </div>
           <div className={styles.modalActions}>

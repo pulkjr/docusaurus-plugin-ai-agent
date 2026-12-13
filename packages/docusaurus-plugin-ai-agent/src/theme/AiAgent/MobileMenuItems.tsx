@@ -12,6 +12,21 @@ import { AgentIcon, ChecklistIcon } from './icons.js';
 import styles from './styles.module.css';
 
 /**
+ * Closes the mobile menu. The hook throws outside NavbarMobileSidebarProvider, and it
+ * either always throws or never does in a given tree, so the call order stays stable.
+ */
+function useCloseMobileSidebar(): () => void {
+  try {
+    const sidebar = useNavbarMobileSidebar();
+    return () => {
+      if (sidebar.shown) sidebar.toggle();
+    };
+  } catch {
+    return () => undefined;
+  }
+}
+
+/**
  * What the navbar item shows inside the mobile menu (Docusaurus renders every
  * item a second time there, below 997px): ask the agent, the incident status
  * with its milestone state, and the work tracker. Each entry closes the menu
@@ -20,12 +35,12 @@ import styles from './styles.module.css';
 export default function MobileMenuItems() {
   const config = useAiConfig();
   const { setPanelOpen } = useAgent();
-  const sidebar = useNavbarMobileSidebar();
+  const closeSidebar = useCloseMobileSidebar();
   const { active } = useIncidents();
   const ms = useMilestones(config.incident.enabled ? active : undefined);
 
   const go = (after: () => void) => () => {
-    if (sidebar.shown) sidebar.toggle();
+    closeSidebar();
     after();
   };
 

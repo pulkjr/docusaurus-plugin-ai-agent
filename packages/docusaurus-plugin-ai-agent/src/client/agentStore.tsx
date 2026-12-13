@@ -64,7 +64,7 @@ import {
 /** How often the stored key is re-checked at most (on load and on window focus). */
 const KEY_RECHECK_MS = 5 * 60_000;
 
-import { resolveFallbackHits, type FallbackHit } from './fallbackHits.js';
+import { createRunGuard, resolveFallbackHits, type FallbackHit } from './fallbackHits.js';
 
 export type { Chat, Place, ToolActivity, UiMessage } from './chats.js';
 
@@ -207,10 +207,23 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     (id: string, err: ApiError | null) => setErrors((e) => ({ ...e, [id]: err })),
     [],
   );
+  // Each chat's hits belong to one run: a late keyword search must not land after a newer
+  // run, a success or a different error replaced them.
+  const hitGen = useRef(createRunGuard());
   const setHits = useCallback(
     (id: string, hits: FallbackHit[]) => setHitsByChat((h) => ({ ...h, [id]: hits })),
     [],
   );
+  /** Clears the chat's hits and invalidates any search still in flight. Returns the new run token. */
+  const resetHits = useCallback(
+    (id: string): number => {
+      setHits(id, []);
+      return hitGen.current.next(id);
+    },
+    [setHits],
+  );
+  /** Chats whose last request is stored but was never appended (it waited for a key). */
+  const unappended = useRef(new Set<string>());
   const setRunning = useCallback((id: string, on: boolean) => {
     setRunningIds((r) => {
       const next = { ...r };
@@ -355,12 +368,14 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         // is kept: saving the key sends it (retry); dismissing the modal puts it back in the
         // composer, so nothing typed is lost.
         lastRequests.current.set(chatId, req);
+        unappended.current.add(chatId);
         pendingKeyReq.current = req;
         setKeyModalOpen(true);
         return;
       }
       const exchanges = stateRef.current.chats[chatId]?.exchanges ?? [];
       lastRequests.current.set(chatId, req);
+      unappended.current.delete(chatId);
       setError(chatId, null);
       const userMsg: UiMessage = {
         id: newId(),
@@ -385,7 +400,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       setRunning(chatId, true);
       // Keep the keyword hits for an outage (plan C1): the seed the request carries, or a
       // local keyword search for the question. Nothing here touches the LLM.
-      setHits(chatId, []);
+      const runToken = resetHits(chatId);
       void resolveFallbackHits(req.searchSeed, req.text, (q, n) =>
         getSearchClient(config.dataPath)
           .searchChunks(q, n)
@@ -396,7 +411,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
               snippet: h.snippet,
             })),
           ),
-      ).then((hits) => setHits(chatId, hits));
+      ).then((hits) => {
+        if (hitGen.current.isCurrent(chatId, runToken)) setHits(chatId, hits);
+      });
       const sentAt = Date.now();
       const controller = new AbortController();
       aborts.current.set(chatId, controller);
@@ -534,7 +551,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         }));
         lastRequests.current.delete(chatId);
         completed = true;
-        setHits(chatId, []);
+        resetHits(chatId);
         // Keep the exchange in the incident record: the chat itself is trimmed and expires.
         if (linked) {
           incidents.update(linked.id, (i) =>
@@ -605,6 +622,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       setRunning,
       setWait,
       setHits,
+      resetHits,
       commitQueues,
     ],
   );
@@ -690,12 +708,14 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     if (!req) return void recheckKey.current(true);
     if (aborts.current.has(activeId)) return;
     // Drop the failed user/assistant pair, then re-send with the SAME stored key.
-    updateChat(activeId, (c) => {
-      const msgs = [...c.messages];
-      if (msgs.at(-1)?.role === 'assistant' && msgs.at(-1)?.error) msgs.pop();
-      if (msgs.at(-1)?.role === 'user') msgs.pop();
-      return { ...c, messages: msgs };
-    });
+    // A question that waited for a key was never appended: popping would drop an older exchange.
+    if (!unappended.current.has(activeId))
+      updateChat(activeId, (c) => {
+        const msgs = [...c.messages];
+        if (msgs.at(-1)?.role === 'assistant' && msgs.at(-1)?.error) msgs.pop();
+        if (msgs.at(-1)?.role === 'user') msgs.pop();
+        return { ...c, messages: msgs };
+      });
     void execute(req, activeId);
   }, [execute, updateChat]);
 
@@ -705,11 +725,12 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       aborts.current.get(id)?.abort();
       lastRequests.current.delete(id);
+      unappended.current.delete(id);
       setError(id, null);
-      setHits(id, []);
+      resetHits(id);
       commitQueues(remove(queuesRef.current, id));
     },
-    [setError, setHits, commitQueues],
+    [setError, resetHits, commitQueues],
   );
 
   const newChat = useCallback((title?: string) => {
@@ -858,6 +879,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           const e = toApiError(err);
           if (alive && isKeyError(e)) {
             recordError('agent', e);
+            // The hits belong to an older question, not to this key problem.
+            resetHits(stateRef.current.activeId);
             setError(stateRef.current.activeId, e);
           }
         },
@@ -878,6 +901,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     config.keyLockedMatcher,
     apiKey,
     setError,
+    resetHits,
   ]);
 
   // When a key is (re)entered after a send was blocked or failed, clear stale key errors.

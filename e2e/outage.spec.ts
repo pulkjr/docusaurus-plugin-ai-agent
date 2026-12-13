@@ -39,11 +39,14 @@ test.describe('keyword fallback during an outage (C1)', () => {
     await page.goto('/docs/intro');
     await enterInSearch(page, 'datastore full');
     const banner = panel(page).getByRole('alert');
-    await expect(banner.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible({
+    // The hits list is a sibling of the alert: the alert only announces the headline.
+    const hits = panel(page).getByRole('region', { name: HITS });
+    await expect(hits.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible({
       timeout: 2000,
     });
-    await expect(banner).toContainText(HITS);
-    await banner
+    await expect(banner).toContainText('listed below');
+    await expect(banner.getByRole('link')).toHaveCount(0);
+    await hits
       .getByRole('link', { name: /Datastore full/ })
       .first()
       .click();
@@ -59,8 +62,9 @@ test.describe('keyword fallback during an outage (C1)', () => {
     const box = page.getByLabel('Message the docs agent');
     await box.fill('datastore full');
     await box.press('Enter');
-    const banner = page.getByRole('alert').filter({ hasText: HITS });
-    await expect(banner.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible({
+    await expect(page.getByRole('alert').filter({ hasText: HITS })).toBeVisible();
+    const hits = page.getByRole('region', { name: HITS });
+    await expect(hits.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible({
       timeout: 2000,
     });
   });
@@ -73,7 +77,8 @@ test.describe('keyword fallback during an outage (C1)', () => {
     await page.goto('/docs/intro');
     await enterInSearch(page, 'datastore full');
     const banner = panel(page).getByRole('alert').filter({ hasText: 'Your API key is locked' });
-    await expect(banner.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible({
+    const hits = panel(page).getByRole('region', { name: HITS });
+    await expect(hits.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible({
       timeout: 2000,
     });
     await expect(banner).toContainText(HITS);
@@ -94,8 +99,10 @@ test.describe('keyword fallback during an outage (C1)', () => {
     await expect(status).toHaveCount(0);
     await page.clock.fastForward('00:07');
     await expect(status).toContainText('Waiting for the LLM…');
-    await expect(status).toContainText(HITS);
-    await expect(status.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible();
+    await expect(status).toContainText(HITS, { timeout: 2000 });
+    await expect(status.getByRole('link', { name: /Datastore full/ }).first()).toBeVisible({
+      timeout: 2000,
+    });
     // Cancel is a choice, not a failure: no banner, no hits left behind.
     await status.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -176,6 +183,33 @@ test.describe('onboarding on demand (C3)', () => {
     await modal.getByRole('button', { name: 'Continue without AI' }).click();
     await expect(modal).toBeHidden();
     await expect(box).toHaveValue('what is N+1');
+  });
+
+  test('saving the key sends the waiting question without dropping an older failed exchange', async ({
+    page,
+  }) => {
+    await seed(page);
+    await page.route(CHAT_URL, (r) => r.abort('connectionrefused'));
+    await page.goto('/chat');
+    const box = page.getByLabel('Message the docs agent');
+    await box.fill('first question');
+    await box.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: /./ }).first()).toBeVisible();
+    // Remove the key, then ask again: the key modal opens and the question waits.
+    await page.evaluate(() => localStorage.removeItem('ai-agent@/:apiKey'));
+    await page.unroute(CHAT_URL);
+    await box.fill('second question');
+    await box.press('Enter');
+    const modal = page.getByRole('dialog', { name: 'Enable the docs agent' });
+    await expect(modal).toBeVisible();
+    await modal.getByLabel('API key').fill('test-key');
+    await modal.getByRole('button', { name: 'Save key' }).click();
+    await expect(modal).toBeHidden();
+    const users = page.locator('[data-role="user"]');
+    await expect(users).toHaveCount(2);
+    await expect(users.nth(0)).toContainText('first question');
+    await expect(users.nth(1)).toContainText('second question');
+    await expect(page.getByText('[Mock LLM]').first()).toBeVisible();
   });
 
   test('non-AI pages never show it on load', async ({ page }) => {

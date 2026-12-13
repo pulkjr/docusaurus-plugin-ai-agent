@@ -8,7 +8,8 @@ import styles from './styles.module.css';
 
 /** Non-blocking banner for the last request's error. Never deletes the stored key. */
 export default function StatusBanner() {
-  const { lastError, retry, openKeyModal, running } = useAgent();
+  const { lastError, retry, openKeyModal, running, fallbackHits } = useAgent();
+  const hasHits = fallbackHits.length > 0;
   const { apiKeyUnlockUrl } = useAiConfig();
   if (!lastError || running) return null;
 
@@ -63,15 +64,25 @@ export default function StatusBanner() {
       );
   }
 
+  // The alert holds the headline only; the hits list is a sibling so a screen reader
+  // does not read up to five titles and snippets.
   return (
-    <div className={styles.banner} role="alert" data-kind={lastError.kind}>
-      <div className={styles.bannerText}>
-        {body}
-        <FallbackHits />
+    <>
+      <div className={styles.banner} role="alert" data-kind={lastError.kind}>
+        <div className={styles.bannerText}>
+          {body}
+          {hasHits && (
+            <span className={styles.visuallyHidden}>
+              {' '}
+              Top matches from the docs are listed below.
+            </span>
+          )}
+        </div>
+        <Button variant="primary" onClick={retry}>
+          Retry
+        </Button>
       </div>
-      <Button variant="primary" onClick={retry}>
-        Retry
-      </Button>
-    </div>
+      <FallbackHits standalone />
+    </>
   );
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createRunGuard,
   resolveFallbackHits,
   showFallbackHits,
   toFallbackHits,
@@ -61,5 +62,21 @@ describe('fallback hits', () => {
     expect(showFallbackHits({ ...base, running: true, slow: true })).toBe(true);
     expect(showFallbackHits(base)).toBe(false);
     expect(showFallbackHits({ ...base, failed: true, count: 0 })).toBe(false);
+  });
+});
+
+describe('run guard for late hits', () => {
+  it('drops a result after a newer run or a clear', () => {
+    const g = createRunGuard();
+    const first = g.next('c1');
+    expect(g.isCurrent('c1', first)).toBe(true);
+    g.next('c1'); // a success or a background key error cleared the hits
+    expect(g.isCurrent('c1', first)).toBe(false);
+  });
+  it('keeps chats independent', () => {
+    const g = createRunGuard();
+    const a = g.next('a');
+    g.next('b');
+    expect(g.isCurrent('a', a)).toBe(true);
   });
 });
