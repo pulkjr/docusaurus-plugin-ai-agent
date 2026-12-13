@@ -1,5 +1,15 @@
 import { ApiError, classifyHttpError, toApiError } from './errors.js';
 import { SseParser } from './sse.js';
+import {
+  abortableSleep,
+  DEFAULT_LIMITS,
+  describeLimit,
+  jitter,
+  parseRetryAfter,
+  rateLimitDelay,
+  type RequestLimits,
+  type WaitInfo,
+} from './resilience.js';
 import { maskDeep, maskSecrets } from '../redact.js';
 import type {
   ChatMessage,
@@ -17,6 +27,10 @@ export interface StreamChatArgs {
   toolChoice?: 'auto' | 'none';
   signal?: AbortSignal;
   onText?: (delta: string) => void;
+  /** Overrides for the timeouts and retry delays (tests); the defaults are in resilience.ts. */
+  limits?: Partial<RequestLimits>;
+  /** Called while the client waits before an automatic retry; `null` when the wait is over. */
+  onWait?: (wait: WaitInfo | null) => void;
 }
 
 export interface AssistantTurn {
@@ -52,7 +66,9 @@ function headers(conn: ConnectionConfig): HeadersInit {
 async function ensureOk(res: Response, conn: ConnectionConfig): Promise<void> {
   if (res.ok) return;
   const body = await res.text().catch(() => '');
-  throw classifyHttpError(res.status, body, conn.keyLockedMatcher);
+  const err = classifyHttpError(res.status, body, conn.keyLockedMatcher);
+  if (res.status === 429) err.retryAfterMs = parseRetryAfter(res.headers.get('retry-after'));
+  throw err;
 }
 
 /** Assembles streamed tool-call fragments (keyed by index) into full calls. */
@@ -112,15 +128,47 @@ export function maskMessages(messages: ChatMessage[]): ChatMessage[] {
   });
 }
 
-/** POST /chat/completions with stream=true; falls back to JSON if the server ignores streaming. */
-export async function streamChat(args: StreamChatArgs): Promise<AssistantTurn> {
+function timeoutError(which: 'first' | 'idle', limits: RequestLimits): ApiError {
+  return which === 'first'
+    ? new ApiError(
+        'timeout',
+        `No response within ${describeLimit(limits.firstTokenMs)}. The LLM may be overloaded or the connection may be stalled.`,
+      )
+    : new ApiError(
+        'timeout',
+        `No new text for ${describeLimit(limits.idleMs)}, so the reply was stopped. What arrived is kept above.`,
+      );
+}
+
+/** One request. `progress.started` turns true once any body data has arrived (no retry after that). */
+async function attempt(
+  args: StreamChatArgs,
+  limits: RequestLimits,
+  progress: { started: boolean },
+): Promise<AssistantTurn> {
   const { conn, model, messages, tools, toolChoice, signal, onText } = args;
-  let res: Response;
+  // One controller for this request, tripped by the caller's Stop or by either timer.
+  const ctrl = new AbortController();
+  const fired: { which: 'first' | 'idle' | null } = { which: null };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = (which: 'first' | 'idle', ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      fired.which = which;
+      ctrl.abort();
+    }, ms);
+  };
+  const onUserAbort = () => ctrl.abort();
+  if (signal?.aborted) ctrl.abort();
+  else signal?.addEventListener('abort', onUserAbort, { once: true });
+  arm('first', limits.firstTokenMs);
+
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    res = await fetch(`${conn.endpoint}/chat/completions`, {
+    const res = await fetch(`${conn.endpoint}/chat/completions`, {
       method: 'POST',
       headers: headers(conn),
-      signal,
+      signal: ctrl.signal,
       body: JSON.stringify({
         model,
         messages: maskMessages(messages),
@@ -128,65 +176,64 @@ export async function streamChat(args: StreamChatArgs): Promise<AssistantTurn> {
         ...(tools?.length ? { tools, tool_choice: toolChoice ?? 'auto' } : {}),
       }),
     });
-  } catch (err) {
-    throw toApiError(err);
-  }
-  await ensureOk(res, conn);
+    await ensureOk(res, conn);
 
-  const contentType = res.headers.get('content-type') ?? '';
-  if (!contentType.includes('text/event-stream') || !res.body) {
-    const json = (await res.json()) as {
-      choices?: {
-        message?: { content?: string | null; tool_calls?: ToolCall[] };
-        finish_reason?: string;
-      }[];
-    };
-    const choice = json.choices?.[0];
-    const content = choice?.message?.content ?? '';
-    if (content) onText?.(content);
-    return {
-      content,
-      toolCalls: choice?.message?.tool_calls ?? [],
-      finishReason: choice?.finish_reason,
-    };
-  }
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('text/event-stream') || !res.body) {
+      const json = (await res.json()) as {
+        choices?: {
+          message?: { content?: string | null; tool_calls?: ToolCall[] };
+          finish_reason?: string;
+        }[];
+      };
+      progress.started = true;
+      const choice = json.choices?.[0];
+      const content = choice?.message?.content ?? '';
+      if (content) onText?.(content);
+      return {
+        content,
+        toolCalls: choice?.message?.tool_calls ?? [],
+        finishReason: choice?.finish_reason,
+      };
+    }
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  const parser = new SseParser();
-  const acc = new ToolCallAccumulator();
-  let content = '';
-  let finishReason: string | undefined;
+    reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const parser = new SseParser();
+    const acc = new ToolCallAccumulator();
+    let content = '';
+    let finishReason: string | undefined;
 
-  const handle = (data: string): boolean => {
-    if (data === '[DONE]') return true;
-    let chunk: StreamChunk;
-    try {
-      chunk = JSON.parse(data) as StreamChunk;
-    } catch {
+    const handle = (data: string): boolean => {
+      if (data === '[DONE]') return true;
+      let chunk: StreamChunk;
+      try {
+        chunk = JSON.parse(data) as StreamChunk;
+      } catch {
+        return false;
+      }
+      if (chunk.error)
+        throw new ApiError(
+          'stream',
+          maskSecrets(chunk.error.message ?? 'The provider reported an error mid-reply.'),
+        );
+      const choice = chunk.choices?.[0];
+      if (!choice) return false;
+      if (choice.delta?.content) {
+        content += choice.delta.content;
+        onText?.(choice.delta.content);
+      }
+      if (choice.delta?.tool_calls) acc.add(choice.delta.tool_calls);
+      if (choice.finish_reason) finishReason = choice.finish_reason;
       return false;
-    }
-    if (chunk.error)
-      throw new ApiError(
-        'stream',
-        maskSecrets(chunk.error.message ?? 'The provider reported an error mid-reply.'),
-      );
-    const choice = chunk.choices?.[0];
-    if (!choice) return false;
-    if (choice.delta?.content) {
-      content += choice.delta.content;
-      onText?.(choice.delta.content);
-    }
-    if (choice.delta?.tool_calls) acc.add(choice.delta.tool_calls);
-    if (choice.finish_reason) finishReason = choice.finish_reason;
-    return false;
-  };
+    };
 
-  try {
     let done = false;
     while (!done) {
       const { value, done: streamDone } = await reader.read();
       if (streamDone) break;
+      progress.started = true;
+      arm('idle', limits.idleMs);
       for (const ev of parser.push(decoder.decode(value, { stream: true }))) {
         if (handle(ev)) {
           done = true;
@@ -195,12 +242,55 @@ export async function streamChat(args: StreamChatArgs): Promise<AssistantTurn> {
       }
     }
     if (!done) for (const ev of parser.end()) handle(ev);
+    return { content, toolCalls: acc.result(), finishReason };
   } catch (err) {
+    if (fired.which) throw timeoutError(fired.which, limits);
     throw toApiError(err);
   } finally {
-    reader.releaseLock();
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onUserAbort);
+    reader?.releaseLock();
   }
-  return { content, toolCalls: acc.result(), finishReason };
+}
+
+/**
+ * POST /chat/completions with stream=true; falls back to JSON if the server ignores streaming.
+ *
+ * Plan B4: no first chunk within `firstTokenMs`, or a gap of more than `idleMs` between
+ * chunks, ends the request with a `timeout` error. One automatic retry follows a 5xx, a
+ * network error or a 429 (after Retry-After), but only before any data has arrived, so
+ * a half-written answer is never repeated. Timeouts and other 4xx errors are not retried.
+ */
+export async function streamChat(args: StreamChatArgs): Promise<AssistantTurn> {
+  const limits: RequestLimits = { ...DEFAULT_LIMITS, ...args.limits };
+  let retried = false;
+  for (;;) {
+    const progress = { started: false };
+    try {
+      return await attempt(args, limits, progress);
+    } catch (err) {
+      const e = toApiError(err);
+      const retryable =
+        !retried &&
+        !progress.started &&
+        !args.signal?.aborted &&
+        (e.kind === 'server' || e.kind === 'network' || e.kind === 'rateLimited');
+      if (!retryable) throw e;
+      retried = true;
+      const rateLimited = e.kind === 'rateLimited';
+      const ms = rateLimited
+        ? rateLimitDelay(e.retryAfterMs, limits)
+        : jitter(limits.retryDelayMs, limits.random);
+      args.onWait?.({ kind: rateLimited ? 'rateLimited' : 'retry', until: Date.now() + ms });
+      try {
+        await abortableSleep(ms, args.signal);
+      } catch (sleepErr) {
+        throw toApiError(sleepErr);
+      } finally {
+        args.onWait?.(null);
+      }
+    }
+  }
 }
 
 /** Authenticated GET of `path` (e.g. `/key`); throws an ApiError if the key is rejected. */

@@ -525,6 +525,53 @@
   flex: 1;
 }
 
+/* Slow / rate-limited answer: elapsed time or countdown, and Cancel. */
+.runStatus,
+.queued {
+  display: flex;
+  align-items: center;
+  gap: var(--ai-agent-space-3);
+  margin: 0 var(--ai-agent-space-3) var(--ai-agent-space-2);
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-3);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-left: 3px solid var(--ai-agent-accent);
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ai-agent-hover);
+  font-size: var(--ai-agent-font-sm);
+  line-height: 1.4;
+}
+.runStatusText {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+.queued[data-held] {
+  border-left-color: var(--ai-agent-danger-strong);
+}
+.queuedBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.queuedLabel {
+  font-weight: var(--ai-agent-weight-strong);
+}
+.queued[data-held] .queuedLabel {
+  color: var(--ai-agent-danger-text);
+}
+.queuedText {
+  overflow: hidden;
+  color: var(--ai-agent-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Shown under the composer when a second question is refused. */
+.composerError {
+  padding: var(--ai-agent-space-1) var(--ai-agent-space-3) 0;
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-danger-text);
+}
+
 .quickActions {
   display: flex;
   flex-wrap: wrap;

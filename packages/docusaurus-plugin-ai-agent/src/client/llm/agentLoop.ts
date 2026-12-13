@@ -1,5 +1,6 @@
 import type { AgentToolName } from '../../shared/types.js';
 import { streamChat } from './chatClient.js';
+import type { RequestLimits, WaitInfo } from './resilience.js';
 import type { ToolImpl } from './tools.js';
 import type { ChatMessage, ConnectionConfig, ToolDefinition } from './types.js';
 
@@ -7,7 +8,9 @@ export type AgentEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool_start'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_end'; id: string; name: string; ok: boolean }
-  | { type: 'message'; message: ChatMessage };
+  | { type: 'message'; message: ChatMessage }
+  /** The client is waiting before an automatic retry (or has stopped waiting: `null`). */
+  | { type: 'wait'; wait: WaitInfo | null };
 
 export interface RunAgentArgs {
   conn: ConnectionConfig;
@@ -17,6 +20,8 @@ export interface RunAgentArgs {
   impls: Partial<Record<AgentToolName, ToolImpl>>;
   maxToolRounds: number;
   signal?: AbortSignal;
+  /** Timeout / retry overrides, for tests. */
+  limits?: Partial<RequestLimits>;
   onEvent: (e: AgentEvent) => void;
 }
 
@@ -37,7 +42,7 @@ function parseArgs(raw: string): Record<string, unknown> {
  * Returns the messages appended during this run.
  */
 export async function runAgent(args: RunAgentArgs): Promise<ChatMessage[]> {
-  const { conn, model, tools, impls, maxToolRounds, signal, onEvent } = args;
+  const { conn, model, tools, impls, maxToolRounds, signal, limits, onEvent } = args;
   const history = [...args.messages];
   const added: ChatMessage[] = [];
   const push = (m: ChatMessage) => {
@@ -54,6 +59,8 @@ export async function runAgent(args: RunAgentArgs): Promise<ChatMessage[]> {
       messages: history,
       tools: allowTools ? tools : undefined,
       signal,
+      limits,
+      onWait: (wait) => onEvent({ type: 'wait', wait }),
       onText: (delta) => onEvent({ type: 'text', delta }),
     });
 

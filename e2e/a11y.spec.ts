@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { ask, nonce, openChat, waitForRequests } from './helpers/resilience';
 
 /*
  * Accessibility gate for the plugin's own UI, in light and dark mode.
@@ -332,6 +333,43 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await box.press('Enter');
       await expect(page.getByText('(kb.vendor.example)')).toBeVisible();
       await audit(page, info, 'answer-external-link', ['main']);
+    });
+
+    test('slow answer with Cancel, and the timeout error', async ({ page }, info) => {
+      const id = nonce();
+      await openChat(page);
+      await ask(page, `[hang first] ${id} what is N+1`);
+      await waitForRequests(page, id, 1);
+      await page.clock.fastForward('00:22');
+      await expect(page.getByTestId('run-status')).toContainText('Waiting for the LLM…');
+      await audit(page, info, 'run-slow', ['main']);
+      await page.clock.fastForward('00:45');
+      await expect(page.getByRole('alert').filter({ hasText: 'stopped responding' })).toBeVisible();
+      await audit(page, info, 'run-timeout-banner', ['main']);
+    });
+
+    test('rate-limit countdown and the queued-question chip', async ({ page }, info) => {
+      await openChat(page);
+      await ask(page, `[429 test] [retry-after 30] ${nonce()} first question`);
+      await expect(page.getByTestId('run-status')).toContainText('Rate limited — retrying in');
+      await audit(page, info, 'run-rate-limited', ['main']);
+      await ask(page, 'second question');
+      await expect(page.getByTestId('queued-question')).toContainText('Queued');
+      await ask(page, 'third question');
+      await expect(page.getByRole('alert').filter({ hasText: 'already queued' })).toBeVisible();
+      await audit(page, info, 'queued-chip', ['main']);
+    });
+
+    test('a queued question held after a stopped answer', async ({ page }, info) => {
+      const id = nonce();
+      await openChat(page);
+      await ask(page, `[hang first] ${id} first question`);
+      await waitForRequests(page, id, 1);
+      await ask(page, 'second question');
+      await page.clock.fastForward('00:21');
+      await page.getByTestId('run-status').getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByTestId('queued-question')).toContainText('Not sent');
+      await audit(page, info, 'queued-held', ['main']);
     });
 
     test('SEV1 export reminder', async ({ page }, info) => {

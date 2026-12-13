@@ -2,6 +2,15 @@
 // Keys: "bad" → 401; keys starting with "locked" start locked (423) until
 // POST /__mock/unlock?key=<key> is called. Anything else is accepted.
 // Every chat request body is kept for tests: GET /__mock/requests.
+// Failure modes (plan B4): put a marker in the user message. Include a unique nonce in
+// the message so parallel tests never share state; a retry re-sends the same message,
+// which is how the mock knows it has already failed once.
+//   [429 test]      429 with Retry-After once (1 s, or `[retry-after N]`), then success
+//   [429 always]    always 429
+//   [503 test]      503 once, then success      [503 always]  always 503
+//   [hang first]    200 + headers, then never a first chunk
+//   [hang mid]      a few chunks, then silence
+//   [buffered sse]  the whole stream in one write, then events split mid-line across writes
 // Usage: node mock-llm/server.mjs   (PORT=4010 by default)
 import { createServer } from 'node:http';
 
@@ -9,11 +18,15 @@ const PORT = Number(process.env.PORT ?? 4010);
 const MODELS = ['mock-gpt', 'mock-gpt-mini'];
 const unlocked = new Set();
 const requests = [];
+// Messages whose one-shot failure (429 test / 503 test) has been served.
+const failedOnce = new Set();
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  // Without this a browser hides Retry-After from a cross-origin page.
+  'Access-Control-Expose-Headers': 'Retry-After',
 };
 
 function send(res, status, body) {
@@ -40,17 +53,86 @@ async function readJson(req) {
   return JSON.parse(raw || '{}');
 }
 
+const SSE_BASE = {
+  id: 'chatcmpl-mock',
+  object: 'chat.completion.chunk',
+  created: 0,
+  model: 'mock-gpt',
+};
+const SSE_HEAD = { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' };
+const frame = (c) => `data: ${JSON.stringify({ ...SSE_BASE, choices: [c] })}\n\n`;
+
 function sse(res, chunks) {
-  res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
-  const base = {
-    id: 'chatcmpl-mock',
-    object: 'chat.completion.chunk',
-    created: 0,
-    model: 'mock-gpt',
-  };
-  for (const c of chunks) res.write(`data: ${JSON.stringify({ ...base, choices: [c] })}\n\n`);
+  res.writeHead(200, SSE_HEAD);
+  for (const c of chunks) res.write(frame(c));
   res.write('data: [DONE]\n\n');
   res.end();
+}
+
+/** Text as streamed word chunks, ending with a stop. */
+function textChunks(text) {
+  return [
+    ...text.split(/(?<= )/).map((w, i) => ({
+      index: 0,
+      delta: i === 0 ? { role: 'assistant', content: w } : { content: w },
+    })),
+    { index: 0, delta: {}, finish_reason: 'stop' },
+  ];
+}
+
+const MODE = /\[(429 test|429 always|503 test|503 always|hang first|hang mid|buffered sse)\]/;
+
+/** Handles the B4 failure modes. Returns true when it answered (or is deliberately hanging). */
+function failureMode(body, res) {
+  const messages = body.messages ?? [];
+  if (messages.at(-1)?.role !== 'user') return false;
+  const content = String(messages.at(-1).content ?? '');
+  const mode = MODE.exec(content)?.[1];
+  if (!mode) return false;
+  const once = mode.endsWith(' test');
+  if (mode.startsWith('429') || mode.startsWith('503')) {
+    if (once && failedOnce.has(content)) return false;
+    failedOnce.add(content);
+    if (mode.startsWith('503')) {
+      send(res, 503, { error: { message: 'Mock service unavailable' } });
+    } else {
+      const after = /\[retry-after (\d+)\]/.exec(content)?.[1] ?? '1';
+      res.writeHead(429, { ...cors, 'Content-Type': 'application/json', 'Retry-After': after });
+      res.end(JSON.stringify({ error: { message: 'Mock rate limit reached' } }));
+    }
+    return true;
+  }
+  if (mode === 'hang first') {
+    res.writeHead(200, SSE_HEAD);
+    res.flushHeaders();
+    return true; // never writes a chunk
+  }
+  if (mode === 'hang mid') {
+    res.writeHead(200, SSE_HEAD);
+    for (const c of textChunks('**[Mock LLM]** Partial answer before the stall ').slice(0, -1)) {
+      res.write(frame(c));
+    }
+    return true; // then silence
+  }
+  // buffered sse: many events in one write, then events cut mid-line (and mid-character).
+  const chunks = textChunks('**[Mock LLM]** Buffered answer arrived intact — across split frames.');
+  const frames = chunks.map(frame);
+  const head = frames.slice(0, 4).join('');
+  const tail = Buffer.from(frames.slice(4).join('') + 'data: [DONE]\n\n');
+  const cut = tail.indexOf('—') + 1; // inside the three bytes of the em dash
+  res.writeHead(200, SSE_HEAD);
+  res.write(head);
+  setTimeout(() => {
+    res.write(tail.subarray(0, cut));
+    setTimeout(() => {
+      res.write(tail.subarray(cut, cut + 40));
+      setTimeout(() => {
+        res.write(tail.subarray(cut + 40));
+        res.end();
+      }, 20);
+    }, 20);
+  }, 20);
+  return true;
 }
 
 function reply(body) {
@@ -141,14 +223,7 @@ function reply(body) {
       '**[Mock LLM]** See [the vendor KB](https://kb.vendor.example/article/42), ' +
       '[click me](javascript:alert(1)) and [this](data:text/html,hi).';
   }
-  const words = text.split(/(?<= )/);
-  return [
-    ...words.map((w, i) => ({
-      index: 0,
-      delta: i === 0 ? { role: 'assistant', content: w } : { content: w },
-    })),
-    { index: 0, delta: {}, finish_reason: 'stop' },
-  ];
+  return textChunks(text);
 }
 
 const server = createServer(async (req, res) => {
@@ -173,6 +248,7 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
     const body = await readJson(req);
     requests.push(body);
+    if (failureMode(body, res)) return;
     return sse(res, reply(body));
   }
   if (req.method === 'POST' && url.pathname === '/v1/embeddings') {

@@ -3,6 +3,8 @@ import { useAgent } from '../../client/agentStore.js';
 import Markdown from './Markdown.js';
 import ToolActivity from './ToolActivity.js';
 import StatusBanner from './StatusBanner.js';
+import RunStatus from './RunStatus.js';
+import QueuedQuestion from './QueuedQuestion.js';
 import ProcedureTracker from './ProcedureTracker.js';
 import QuickActions from './QuickActions.js';
 import Composer from './Composer.js';
@@ -64,7 +66,9 @@ export default function ChatView({ variant }: { variant: 'panel' | 'page' }) {
         ))}
         <div ref={endRef} />
       </div>
+      <RunStatus />
       <StatusBanner />
+      <QueuedQuestion />
       <QuickActions />
       <Composer autoFocus />
     </div>

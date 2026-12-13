@@ -10,6 +10,8 @@ export type ApiErrorKind =
   | 'server'
   | 'network'
   | 'stream'
+  /** No first token, or the stream went quiet, within the limits in resilience.ts. */
+  | 'timeout'
   | 'aborted'
   /** The docs search index failed to load; not an LLM problem. */
   | 'index';
@@ -23,6 +25,7 @@ export const API_ERROR_HEADLINE: Record<ApiErrorKind, string> = {
   server: 'The LLM service had an error.',
   network: 'Could not reach the LLM endpoint.',
   stream: 'The reply was cut off.',
+  timeout: 'The LLM stopped responding.',
   aborted: 'Stopped.',
   index: 'The docs search index did not load.',
 };
@@ -33,6 +36,8 @@ export class ApiError extends Error {
     message: string,
     public readonly status?: number,
     public readonly body?: string,
+    /** From a 429's Retry-After header, when the endpoint exposes it (CORS). */
+    public retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'ApiError';

@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useHistory } from '@docusaurus/router';
-import { useAgent } from '../../client/agentStore.js';
+import { useAgent, type SendResult } from '../../client/agentStore.js';
 import { milestoneCommand } from '../../client/milestoneCommand.js';
 import { incidents } from '../../client/useIncidents.js';
 import {
@@ -81,6 +81,7 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
   );
   const [active, setActive] = useState(0);
   const [hint, setHint] = useState<string | null>(null);
+  const [queueFull, setQueueFull] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
 
@@ -217,7 +218,8 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
       setText('');
       return;
     }
-    if (running) return;
+    // While an answer runs, send() queues the question (one deep); nothing is dropped.
+    let result: SendResult;
     if (value.startsWith('/')) {
       const parsed = parseSlashCommand(value, skills);
       if (!parsed) {
@@ -230,15 +232,20 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
         setHint(`Usage: ${skillUsage(parsed.skill)} (missing ${parsed.missing.join(', ')})`);
         return;
       }
-      send({
+      result = send({
         display: value,
         text: parsed.rest || `Run "${parsed.skill.name}".`,
         skill: parsed.skill,
         skillArgs: parsed.args,
       });
     } else {
-      send({ display: value, text: value });
+      result = send({ display: value, text: value });
     }
+    if (result === 'queueFull') {
+      setQueueFull(true); // keep the text so nothing is lost
+      return;
+    }
+    setQueueFull(false);
     setHint(null);
     setText('');
   };
@@ -286,6 +293,11 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
         </ul>
       )}
       {hint && <div className={styles.composerHint}>{hint}</div>}
+      {queueFull && (
+        <div className={styles.composerError} role="alert">
+          One question is already queued. Remove it or wait for the answer, then send this one.
+        </div>
+      )}
       <SecretWarning
         text={text}
         where="It is masked before it goes to the model, but the chat keeps what you typed."
@@ -312,6 +324,7 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
           aria-autocomplete="list"
           onChange={(e) => {
             setText(e.target.value);
+            setQueueFull(false);
             setActive(0);
             if (!e.target.value.startsWith('/')) setHint(null);
           }}
@@ -340,14 +353,21 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
           }}
         />
         {running ? (
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={stop}
-            aria-label="Stop generating"
-          >
-            <StopIcon />
-          </button>
+          <>
+            {text.trim() && (
+              <button type="submit" className={styles.iconButton} aria-label="Queue question">
+                <SendIcon />
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.iconButton}
+              onClick={stop}
+              aria-label="Stop generating"
+            >
+              <StopIcon />
+            </button>
+          </>
         ) : (
           <button
             type="submit"

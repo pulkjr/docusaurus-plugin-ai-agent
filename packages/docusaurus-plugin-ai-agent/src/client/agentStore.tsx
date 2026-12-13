@@ -42,6 +42,7 @@ import { createToolImpls, TOOL_DEFINITIONS } from './llm/tools.js';
 import { toApiError, type ApiError } from './llm/errors.js';
 import { IndexLoadError } from './indexErrors.js';
 import { checkKey } from './llm/chatClient.js';
+import { countdownSeconds, SLOW_AFTER_MS, type WaitInfo } from './llm/resilience.js';
 import type { ChatMessage } from './llm/types.js';
 import { renderSkill } from './skills/render.js';
 import { trackedLabel } from './useWorklog.js';
@@ -51,6 +52,14 @@ import { MAX_AGENT_ANSWER, setFields } from './incident.js';
 import { AGENT_TOOL_NAMES, type Skill } from '../shared/types.js';
 import { onSiteStorage } from './siteStorage.js';
 import { recordError } from './diagnostics.js';
+import {
+  enqueue,
+  remove,
+  settle,
+  takeHeld,
+  type QueueMap,
+  type QueuedQuestion as Queued,
+} from './queue.js';
 
 /** How often the stored key is re-checked at most (on load and on window focus). */
 const KEY_RECHECK_MS = 5 * 60_000;
@@ -71,6 +80,20 @@ export interface SendRequest {
   fromStep?: number;
 }
 
+/** The state of an answer in progress, for the status area (plan B4). */
+export interface RunState {
+  /** Epoch milliseconds when the question was sent. */
+  startedAt: number;
+  /** Set while the client waits before an automatic retry. */
+  wait: WaitInfo | null;
+}
+
+/** A question sent while an answer was running; at most one per chat, in memory only (queue.ts). */
+export type QueuedQuestion = Queued<SendRequest>;
+
+/** What `send` did with a request. */
+export type SendResult = 'sent' | 'queued' | 'queueFull';
+
 export interface AgentContextValue {
   aiEnabled: boolean;
   apiKey: string | null;
@@ -82,10 +105,18 @@ export interface AgentContextValue {
   runningIds: Record<string, boolean>;
   messages: UiMessage[];
   running: boolean;
+  /** The active chat's answer in progress, or null. Use `useRunClock` for elapsed time. */
+  run: RunState | null;
+  /** The active chat's queued question, if any. */
+  queued: QueuedQuestion | null;
+  removeQueued: () => void;
+  /** Send a held question now (the answer ahead of it failed or was stopped). */
+  sendQueuedNow: () => void;
   lastError: ApiError | null;
   panelOpen: boolean;
   keyModalOpen: boolean;
-  send: (req: SendRequest) => void;
+  /** Sends now, or queues behind the running answer. `queueFull`: nothing was kept; the caller keeps the text. */
+  send: (req: SendRequest) => SendResult;
   stop: () => void;
   retry: () => void;
   /** Start a new chat; the current one stays in the list. */
@@ -141,6 +172,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   const [state, setState] = useState<ChatsState>(BOOT);
   const [runningIds, setRunningIds] = useState<Record<string, boolean>>({});
+  const [runs, setRuns] = useState<Record<string, RunState>>({});
+  const [queues, setQueues] = useState<QueueMap<SendRequest>>({});
+  const queuesRef = useRef(queues);
+  queuesRef.current = queues;
   const [errors, setErrors] = useState<Record<string, ApiError | null>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [keyModalOpen, setKeyModalOpen] = useState(false);
@@ -156,15 +191,32 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     (id: string, err: ApiError | null) => setErrors((e) => ({ ...e, [id]: err })),
     [],
   );
-  const setRunning = useCallback(
-    (id: string, on: boolean) =>
-      setRunningIds((r) => {
-        const next = { ...r };
-        if (on) next[id] = true;
-        else delete next[id];
-        return next;
-      }),
+  const setRunning = useCallback((id: string, on: boolean) => {
+    setRunningIds((r) => {
+      const next = { ...r };
+      if (on) next[id] = true;
+      else delete next[id];
+      return next;
+    });
+    setRuns((r) => {
+      const next = { ...r };
+      if (on) next[id] = { startedAt: Date.now(), wait: null };
+      else delete next[id];
+      return next;
+    });
+  }, []);
+  const setWait = useCallback(
+    (id: string, wait: WaitInfo | null) =>
+      setRuns((r) => (r[id] ? { ...r, [id]: { ...r[id], wait } } : r)),
     [],
+  );
+  /** Keeps the ref current at once: two sends in the same tick must see each other. */
+  const commitQueues = useCallback((next: QueueMap<SendRequest>) => {
+    queuesRef.current = next;
+    setQueues(next);
+  }, []);
+  const executeRef = useRef<(req: SendRequest, chatId: string) => Promise<void>>(
+    async () => undefined,
   );
 
   const updateChat = useCallback((id: string, fn: (c: Chat) => Chat) => {
@@ -309,6 +361,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       const sentAt = Date.now();
       const controller = new AbortController();
       aborts.current.set(chatId, controller);
+      let completed = false;
+      let stopped = false;
 
       try {
         const data = await loadDocsData(config.dataPath);
@@ -402,7 +456,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           maxToolRounds: config.maxToolRounds,
           signal: controller.signal,
           onEvent: (e) => {
-            if (e.type === 'text') {
+            if (e.type === 'wait') {
+              setWait(chatId, e.wait);
+            } else if (e.type === 'text') {
               answer += e.delta;
               updateMessage(chatId, assistantId, (m) => ({
                 ...m,
@@ -438,6 +494,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           exchanges: [...c.exchanges, { messages: [userWire, ...added] }].slice(-MAX_EXCHANGES),
         }));
         lastRequests.current.delete(chatId);
+        completed = true;
         // Keep the exchange in the incident record: the chat itself is trimmed and expires.
         if (linked) {
           incidents.update(linked.id, (i) =>
@@ -479,7 +536,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           pending: false,
           error: { kind: apiErr.kind, message: apiErr.message },
         }));
-        if (apiErr.kind !== 'aborted') {
+        stopped = apiErr.kind === 'aborted';
+        if (!stopped) {
           if (!isIndex) recordError('agent', apiErr);
           setError(chatId, apiErr);
         }
@@ -487,26 +545,45 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         setRunning(chatId, false);
         aborts.current.delete(chatId);
       }
+      // A question queued behind this answer: send it now, or keep it with the reason.
+      const next = settle(
+        queuesRef.current,
+        chatId,
+        completed ? 'completed' : stopped ? 'stopped' : 'failed',
+      );
+      commitQueues(next.queues);
+      if (next.send) void executeRef.current(next.send, chatId);
     },
-    [config, model, siteConfig.title, updateChat, updateMessage, setError, setRunning],
+    [
+      config,
+      model,
+      siteConfig.title,
+      updateChat,
+      updateMessage,
+      setError,
+      setRunning,
+      setWait,
+      commitQueues,
+    ],
   );
+  executeRef.current = execute;
 
-  const send = useCallback(
-    (req: SendRequest) => {
-      const { activeId, chats } = stateRef.current;
-      if (aborts.current.has(activeId)) return;
-      const chat = chats[activeId];
-      const here = window.location.pathname;
-      // From the full-page chat, keep asking about the page this chat is working on.
-      const contextPath =
-        samePage(here, config.chatPageRoute) && chat?.place ? chat.place.url : here;
+  /** Chats whose navigating skill is resolving its target step; they count as busy. */
+  const navigating = useRef(new Set<string>());
+
+  /** Runs a request now. `req.contextPath` is already pinned. */
+  const dispatch = useCallback(
+    (req: SendRequest, chatId: string) => {
       const navigate = req.skill?.navigate;
       if (!navigate) {
-        void execute({ ...req, contextPath }, activeId);
+        void execute(req, chatId);
         return;
       }
       // Navigating skills (e.g. /next): open the target step first, then ask
       // about it. Resolved once here, so Retry never moves the user again.
+      const here = window.location.pathname;
+      const contextPath = req.contextPath ?? here;
+      navigating.current.add(chatId);
       void loadDocsData(config.dataPath)
         .then((data) => {
           const proc = findProcedure(data, findPage(data, contextPath));
@@ -515,10 +592,47 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           return { ...req, contextPath: target ?? contextPath, fromStep: proc?.stepIndex };
         })
         .catch(() => ({ ...req, contextPath }))
-        .then((r) => execute(r, activeId));
+        .then((r) => {
+          navigating.current.delete(chatId);
+          return execute(r, chatId);
+        });
     },
-    [execute, config.dataPath, config.chatPageRoute, history],
+    [execute, config.dataPath, history],
   );
+
+  const send = useCallback(
+    (req: SendRequest): SendResult => {
+      const { activeId, chats } = stateRef.current;
+      const chat = chats[activeId];
+      const here = window.location.pathname;
+      // From the full-page chat, keep asking about the page this chat is working on.
+      const contextPath =
+        samePage(here, config.chatPageRoute) && chat?.place ? chat.place.url : here;
+      const pinned = { ...req, contextPath };
+      // An answer is running: keep the question (one deep) and send it when that one finishes.
+      if (aborts.current.has(activeId) || navigating.current.has(activeId)) {
+        const r = enqueue(queuesRef.current, activeId, pinned);
+        commitQueues(r.queues);
+        return r.result;
+      }
+      dispatch(pinned, activeId);
+      return 'sent';
+    },
+    [dispatch, config.chatPageRoute, commitQueues],
+  );
+
+  const removeQueued = useCallback(
+    () => commitQueues(remove(queuesRef.current, stateRef.current.activeId)),
+    [commitQueues],
+  );
+
+  const sendQueuedNow = useCallback(() => {
+    const id = stateRef.current.activeId;
+    if (aborts.current.has(id) || navigating.current.has(id)) return;
+    const next = takeHeld(queuesRef.current, id);
+    commitQueues(next.queues);
+    if (next.send) dispatch(next.send, id);
+  }, [dispatch, commitQueues]);
 
   const retry = useCallback(() => {
     const { activeId } = stateRef.current;
@@ -543,8 +657,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       aborts.current.get(id)?.abort();
       lastRequests.current.delete(id);
       setError(id, null);
+      commitQueues(remove(queuesRef.current, id));
     },
-    [setError],
+    [setError, commitQueues],
   );
 
   const newChat = useCallback((title?: string) => {
@@ -633,11 +748,16 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         incidents.update(inc.id, (i) => setFields(i, { chatId: target.id }));
       }
       setPanelOpen(true);
-      if (req && !aborts.current.has(chatId)) {
-        void execute({ ...req, contextPath: window.location.pathname }, chatId);
+      if (req) {
+        const pinned = { ...req, contextPath: window.location.pathname };
+        if (aborts.current.has(chatId) || navigating.current.has(chatId)) {
+          commitQueues(enqueue(queuesRef.current, chatId, pinned).queues);
+        } else {
+          void execute(pinned, chatId);
+        }
       }
     },
-    [execute, switchChat],
+    [execute, switchChat, commitQueues],
   );
 
   const openKeyModal = useCallback(() => setKeyModalOpen(true), []);
@@ -722,6 +842,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       runningIds,
       messages: activeChat.messages,
       running: Boolean(runningIds[activeChat.id]),
+      run: runs[activeChat.id] ?? null,
+      queued: queues[activeChat.id] ?? null,
+      removeQueued,
+      sendQueuedNow,
       lastError: errors[activeChat.id] ?? null,
       panelOpen,
       keyModalOpen,
@@ -748,6 +872,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       chats,
       activeChat,
       runningIds,
+      runs,
+      queues,
+      removeQueued,
+      sendQueuedNow,
       errors,
       panelOpen,
       keyModalOpen,
@@ -773,4 +901,36 @@ export function useAgent(): AgentContextValue {
   const ctx = useContext(AgentContext);
   if (!ctx) throw new Error('useAgent must be used inside <AgentProvider> (theme/Root)');
   return ctx;
+}
+
+/**
+ * Elapsed time of the active chat's answer, ticking once a second while one runs.
+ * `slow` turns true after SLOW_AFTER_MS without an answer (plan B4); the C1 keyword
+ * fallback hooks in here. `secondsLeft` counts down a rate-limit wait.
+ */
+export function useRunClock(): {
+  running: boolean;
+  elapsedMs: number;
+  slow: boolean;
+  wait: WaitInfo | null;
+  secondsLeft: number | null;
+} {
+  const { run } = useAgent();
+  const startedAt = run?.startedAt;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (startedAt === undefined) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [startedAt]);
+  const wait = run?.wait ?? null;
+  const elapsedMs = startedAt === undefined ? 0 : Math.max(0, now - startedAt);
+  return {
+    running: startedAt !== undefined,
+    elapsedMs,
+    slow: startedAt !== undefined && elapsedMs >= SLOW_AFTER_MS,
+    wait,
+    secondsLeft: wait ? countdownSeconds(wait.until, now) : null,
+  };
 }
