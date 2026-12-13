@@ -251,8 +251,8 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 | ✅ C1 | **Search survives an LLM outage (D4: Enter still asks the agent).** When an agent call fails, is locked or stalls past 20s, the banner lists the top keyword hits it already holds (`searchSeed`) as links. When AI is off in the environment file, Enter opens the top result. | With the proxy refused, slow or locked, the top runbook is one click away within 2s. An e2e test covers all three states. | S      |
 | C2    | **Narrow layouts.** The agent, the SEV pill (with milestone state) and the tracker can be reached at 360, 768 and 960px. Today `NavbarItem.tsx:20` returns null in the mobile menu.                                                                                             | e2e and axe pass at all three widths, and the page never scrolls sideways.                                                | M      |
 | ✅ C3 | **Onboarding on demand.** The key modal opens only on the first AI use, not on the first visit.                                                                                                                                                                                 | An e2e test confirms that a first visit to a runbook shows no modal.                                                      | S      |
-| C4    | **Day-one help.** Add a `/help` command and a `?` overlay that list every /command, note prefix and hotkey. Ship a "Quick start for on-call" doc with a 60-second tour.                                                                                                         | The overlay is keyboard-reachable and passes axe.                                                                         | S      |
-| C5    | **Annotator clutter.** Put the "Record output / Note / Improve" controls behind one toggle per page. Remembering the state is optional.                                                                                                                                         | At 390px, the first command block is above the fold.                                                                      | S      |
+| ✅ C4 | **Day-one help.** Add a `/help` command and a `?` overlay that list every /command, note prefix and hotkey. Ship a "Quick start for on-call" doc with a 60-second tour.                                                                                                         | The overlay is keyboard-reachable and passes axe.                                                                         | S      |
+| ✅ C5 | **Annotator clutter.** Put the "Record output / Note / Improve" controls behind one toggle per page. Remembering the state is optional.                                                                                                                                         | At 390px, the first command block is above the fold.                                                                      | S      |
 
 **C1/C3 status (2026-12-13): done.**
 
@@ -262,6 +262,19 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 - With no key, Enter in the search bar opens the top result, because `agentFirst` needs a key. That was already the behaviour; Ctrl+Enter asks the agent and opens the modal.
 - Tests: `test/fallbackHits.test.ts`; `e2e/outage.spec.ts` (9 tests: refused, composer without a seed, locked, slow with Cancel, AI off with and without results, and three C3 cases); the a11y cases for the slow state and the error banner with hits run in light and dark. The hits' link colour is `--ai-agent-accent-text` with an underline, for contrast.
 - Watch: the a11y case "timeline entry with strike history" (dark) flaked once during implementation, and didn't recur in the gate runs.
+
+**C4/C5 status (2026-12-13): done.**
+
+- C4: `client/helpCatalog.ts` reads its sources directly:
+  - commands from `CLIENT_COMMANDS` (now with `help`) plus the site's skills, with `clientCommandAvailable()` shared with Composer;
+  - note prefixes from `incident.ts` `CATEGORIES`, hidden when incident mode is off;
+  - a `HOTKEYS` list in which each entry names its handler file and a string that file must contain.
+
+  `test/helpCatalog.test.ts` keeps the catalog from drifting. `/help` shows the list inline above the composer and makes no network call. `HelpDialog` (a native `<dialog>` with `showModal()`, a Tab trap, Esc and Close, and focus returned to the opener) opens on `?` outside editable fields and other dialogs, or from the "Keyboard shortcuts and commands" button in the agent panel and on the chat page. The doc is `examples/site/docs/ai-agent/quick-start-on-call.md`.
+
+- C5: one "Show note controls" toggle (`aria-pressed`) in the page bar hides Record output, Note, Improve and the page composer. **It defaults to hidden, even during an incident or run**, because the annotator only mounts then. It is remembered per site in `ai-agent:noteControls`, a plain boolean with no schema. Notes already written always stay visible. The old `ai-agent:showNotes` "hide notes" preference is no longer read. At 390×844 the first `pre` is above the fold.
+- Note for docs authors: adding a doc to the example site can shift keyword ranking in the search-dependent e2e tests (`outage`, `agent`).
+- Counts: 506 unit, 74 e2e, 50 a11y.
 
 ### D. Incident record integrity (scribe-grade)
 
@@ -388,6 +401,7 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 | B5            | `9d9d457`            | `client/freshness.ts`, `DocsUpdatedNotice`; pointer re-read on a hashed-file 404; deploy-side retention documented. See "B5 status".                                    |
 | B QA          | `00dfb25`, `c5878c2` | Workstream B review: masking order, queued `/next`, focus and announcements, smoke-script hardening. See "Workstream B QA".                                             |
 | C1/C3         | `f7e92ce`            | Top doc matches on failure or slow runs; key modal on first AI use (`onboarding` default is now `on-demand`). See "C1/C3 status".                                       |
+| C4/C5         | `c1c3fce`            | `helpCatalog.ts`, `/help`, `?` `HelpDialog`, on-call quick-start doc; one note-controls toggle per page. See "C4/C5 status".                                            |
 
 **Next, in order:**
 
