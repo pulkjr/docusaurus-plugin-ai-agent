@@ -241,6 +241,44 @@ Each environment has its own vCenter servers, service manager and other tools. A
   - Conventional Commit titles.
 - **Release gate:** v0.1.0 is cut only after the pilot. Its release notes call out the "scribe, not system of record" position and the data-handling guidance.
 
+## Progress and resume state
+
+_Last updated 2026-12-13. Update this section at the end of every working session._
+
+**Done** (all pushed to `main`; CI, Security, CodeQL and Scorecard are green on each):
+
+| Item          | Commit    | Notes                                                                                                                                                    |
+| ------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 0       | `4a39505` | See "Phase 0 status" above.                                                                                                                              |
+| Node 26 floor | `f6a9bc5` | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                 |
+| A3            | `ac9c50f` | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status". |
+| A5            | `c91cbdb` | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                  |
+
+**Next, in order:**
+
+1. **B1/B2:** the environment file `<baseUrl>_env/ai-agent.env.json` (`ai-agent.env/v1`, Appendix C). If it's missing or invalid, AI is off and everything else still works. The build bakes in no localhost or mock fallbacks and refuses to ship an `_env/` file. Ship JSON Schemas and a `validate-env` CLI (D6). The services file (Appendix D) is workstream G and reuses this loader.
+2. **The rest of A:**
+   - A1: redaction.
+   - A2: "Clear all AI data". It clears this site's `ai-agent@<baseUrl>:` prefix only, plus un-prefixed legacy keys if `ai-agent@:legacyClaimedBy` names this site. It offers an export first (it can reuse `listQuarantined()`), and rejects an `http://` endpoint except localhost.
+   - A4, A6, A7 and A8. A6 must also cover imported `link.url` values.
+3. **C, E and G** in parallel where it makes sense. D is now unblocked: the D6 handover reuses A5's import and `e2e/import.spec.ts`.
+4. **F (docs)** alongside, finished before the pilot.
+
+**Waiting on the owner** (outward-facing: ask, never do):
+
+- The Release workflow fails until "Allow GitHub Actions to create and approve pull requests" is on, or a `RELEASE_PLEASE_TOKEN` secret is added.
+- Don't merge the 0.1.0 release PR before the pilot. Remove `release-as: 0.1.0` from `release-please-config.json` after v0.1.0.
+- The Dependabot npm updater failed. Its log needs repo write access to read.
+- npm publish, releases, tags and repo settings all need the owner's approval.
+
+**Working notes:**
+
+- `gh` is not logged in. Push with `git push git@github.com:pulkjr/docusaurus-plugin-ai-agent.git main`. Read CI status from the public API, e.g. `curl -s "https://api.github.com/repos/pulkjr/docusaurus-plugin-ai-agent/actions/runs?head_sha=<sha>"`.
+- Never use port 3000; e2e serves the build on 3210. Run `npm run build` before `npm run test:e2e` and `npm run test:a11y`.
+- Consumer test: `TMPDIR=<scratch> npm run test:consumer -- --docusaurus '^3'`, and `--docusaurus 3.5.2 --webpack 5.94.0`.
+- Browser code may only spread real arrays; use `Array.from` for everything else (`test/looseSpread.test.ts` enforces this).
+- Workflow linters: `actionlint` and `uvx zizmor .github/workflows`. The 2 low zizmor findings were there before and are known.
+
 ## Appendix A: Questions for the proxy team
 
 1. Is CORS allowed for our exact dev, test and prod origins? Specifically:
