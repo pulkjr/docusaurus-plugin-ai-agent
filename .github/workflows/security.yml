@@ -78,9 +78,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      - name: Verify registry signatures & provenance attestations
+      - run: npm ci --ignore-scripts
+      # `npm audit signatures` on the monorepo fails on Docusaurus's aliased dependency
+      # (react-loadable -> npm:@docusaurus/react-loadable), an npm bug. Verify what we ship
+      # instead: the packed plugin and its runtime dependency tree, installed fresh.
+      - name: Verify registry signatures & provenance attestations (shipped tree)
         run: |
-          npm ci --ignore-scripts
+          set -euo pipefail
+          work="$RUNNER_TEMP/signatures"
+          mkdir -p "$work/pack" "$work/app"
+          npm pack -w docusaurus-plugin-ai-agent --pack-destination "$work/pack"
+          cd "$work/app"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --legacy-peer-deps --ignore-scripts "$work"/pack/*.tgz
           npm audit signatures
       - name: Audit lockfile
         run: npm audit --audit-level=high
