@@ -27,6 +27,12 @@ class WorkerSearchClient implements SearchClient {
     private worker: Worker,
     dataPath: string,
   ) {
+    // A worker that fails to load or crashes (bundler quirk, CSP worker-src, old browser)
+    // rejects everything pending, so getSearchClient can fall back to the main thread.
+    worker.onerror = (ev: ErrorEvent) => {
+      ev.preventDefault();
+      this.fail(new Error(`search worker failed${ev.message ? `: ${ev.message}` : ''}`));
+    };
     worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
       const p = this.pending.get(ev.data.id);
       if (!p) return;
@@ -37,8 +43,17 @@ class WorkerSearchClient implements SearchClient {
     this.ready = this.call({ type: 'init', dataPath }).then(() => undefined);
   }
 
+  private failed: Error | undefined;
+
+  private fail(err: Error) {
+    this.failed = err;
+    for (const p of this.pending.values()) p.reject(err);
+    this.pending.clear();
+  }
+
   private call<T>(req: DistributiveOmit<WorkerRequest, 'id'>): Promise<T> {
     const id = ++this.seq;
+    if (this.failed) return Promise.reject(this.failed);
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
       this.worker.postMessage({ ...req, id } as WorkerRequest);
@@ -71,6 +86,41 @@ class InlineSearchClient implements SearchClient {
   }
 }
 
+/**
+ * Prefers the worker; if it cannot start, the same calls run on the main thread instead,
+ * so search keeps working. A data load failure still rejects (the inline client fails too).
+ */
+class ResilientSearchClient implements SearchClient {
+  private impl: Promise<SearchClient>;
+  ready: Promise<void>;
+
+  constructor(dataPath: string, worker: Worker | undefined) {
+    this.impl = (async () => {
+      if (worker) {
+        const viaWorker = new WorkerSearchClient(worker, dataPath);
+        try {
+          await viaWorker.ready;
+          return viaWorker;
+        } catch {
+          worker.terminate();
+        }
+      }
+      const inline = new InlineSearchClient(dataPath);
+      await inline.ready;
+      return inline;
+    })();
+    this.ready = this.impl.then(() => undefined);
+  }
+
+  async search(query: string, options?: SearchOptions) {
+    return (await this.impl).search(query, options);
+  }
+
+  async searchChunks(query: string, limit?: number, type?: string) {
+    return (await this.impl).searchChunks(query, limit, type);
+  }
+}
+
 const clients = new Map<string, SearchClient>();
 
 export function getSearchClient(dataPath: string): SearchClient {
@@ -84,7 +134,7 @@ export function getSearchClient(dataPath: string): SearchClient {
     } catch {
       worker = undefined;
     }
-    c = worker ? new WorkerSearchClient(worker, dataPath) : new InlineSearchClient(dataPath);
+    c = new ResilientSearchClient(dataPath, worker);
     c.ready.catch(() => clients.delete(dataPath));
     clients.set(dataPath, c);
   }
