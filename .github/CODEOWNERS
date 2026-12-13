@@ -1,5 +1,10 @@
-# Replace @OWNER with your GitHub user or team.
-*                       @OWNER
-/.github/               @OWNER
-/packages/*/src/client/llm/   @OWNER
-/packages/*/skills/     @OWNER
+# Default owner for everything.
+*                               @pulkjr
+
+# Security-sensitive paths: CI/release, the LLM client, prompts and skills, docs.
+/.github/                       @pulkjr
+/packages/*/src/client/llm/     @pulkjr
+/packages/*/skills/             @pulkjr
+/examples/*/ai-skills/          @pulkjr
+**/ai-skills/                   @pulkjr
+/docs/**                        @pulkjr
