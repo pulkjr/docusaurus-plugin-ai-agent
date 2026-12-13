@@ -238,6 +238,12 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 - `llm/errors.ts`: new kinds `stream` (a mid-stream error, which used to be `server`) and `index`. `API_ERROR_HEADLINE` gives each kind a distinct headline, which `StatusBanner` shows with the detail. The generic "Request failed." is gone. Server text and the network detail go through `maskSecrets`. There is no timeout kind yet; B4 adds it.
 - Tests: `test/indexErrors.test.ts` covers every index and LLM kind, the "no LLM/endpoint/CORS" check and distinctness. `e2e/diagnostics.spec.ts` covers an index 404. The a11y case "chat: the docs index failed to load" runs in light and dark.
 
+**Workstream B QA (2026-12-13): done.** An Opus review of `1404acc..b09e16e` found no blockers, 2 major issues, 5 minor ones and 2 nits. All were fixed in `00dfb25` and re-verified, and the re-check's follow-ups went into `c5878c2`.
+
+- Major: provider error text is now masked **before** it is truncated, because a key straddling the 500-character cut leaked a fragment. A queued `/next` now goes through `dispatch`. A queued navigating skill whose chat is no longer active, or whose page has changed, is sent as a normal ask and doesn't navigate.
+- Minor: `openIncidentChat` returns `queueFull` (no caller can reach it yet); the stream body is cancelled when a stream ends early; the encoded-key match ignores the case of `%XX`; `client/focus.ts` returns focus to the composer in the same chat view, or to `<main>` (the temporary tabindex is removed on blur); one `QueueAnnouncer` in Root plus an always-mounted status region for the docs notice; `smoke.ps1` survives native stderr on 5.1; `smoke.sh` escapes the key in the curl config and exits on INT/TERM.
+- Counts after B: 490 unit, 60 e2e, 44 a11y.
+
 ### C. Outage usability (on-call)
 
 | ID  | Work                                                                                                                                                                                                                                                                            | Acceptance criteria                                                                                                       | Effort |
@@ -353,30 +359,31 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 
 **Done** (all pushed to `main`; CI, Security, CodeQL and Scorecard are green on each):
 
-| Item          | Commit    | Notes                                                                                                                                                                   |
-| ------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 0       | `4a39505` | See "Phase 0 status" above.                                                                                                                                             |
-| Node 26 floor | `f6a9bc5` | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                                |
-| A3            | `ac9c50f` | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status".                |
-| A5            | `c91cbdb` | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                                 |
-| B1/B2         | `9c10659` | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".                            |
-| A1            | `d7efbeb` | `src/client/redact.ts`, `src/client/outbound.ts`; every outbound path masked; `SecretWarning`. See "A1 status".                                                         |
-| A2            | `a9c7e47` | Clear all AI data and backup on `/about`, key re-check on load/focus. See "A2 status".                                                                                  |
-| A8            | `5676c26` | Strike/restore history on timeline entries (`INCIDENT_VERSION` 2); merges carry it. See "A8 status".                                                                    |
-| A6            | `99c645c` | `src/client/urls.ts`, `SafeLink`; model, stored and imported links made safe. See "A6 status".                                                                          |
-| A4            | `492af37` | `src/client/durability.ts`: persist() on first record; SEV1/2 export reminder (`incident.exportReminderMinutes`). See "A4 status".                                      |
-| A7            | `cf8764c` | `scripts/csp.mjs`, `serve-build --csp`; every e2e runs under the CSP; `e2e/csp.spec.ts`. See "A7 status".                                                               |
-| B6            | `bdf7aff` | `scripts/smoke.sh` and `scripts/smoke.ps1`, run in CI against the preview server; `docs/operations.md`. See "B6 status".                                                |
-| B3            | `00bda20` | `/about` Diagnostics (SHA, build time, index version, last error, masked Copy diagnostics); `redact.ts` scrubs the literal key on every outbound path. See "B3 status". |
-| B7            | `8d6da90` | `IndexLoadError` (index failures never blame the LLM/CORS); a distinct banner headline per error kind. See "B7 status".                                                 |
-| B4            | `ee83156` | `llm/resilience.ts`: timeouts, one retry, Retry-After; slow state and Cancel; one-deep question queue; new mock modes. See "B4 status".                                 |
-| B5            | `9d9d457` | `client/freshness.ts`, `DocsUpdatedNotice`; pointer re-read on a hashed-file 404; deploy-side retention documented. See "B5 status".                                    |
+| Item          | Commit               | Notes                                                                                                                                                                   |
+| ------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 0       | `4a39505`            | See "Phase 0 status" above.                                                                                                                                             |
+| Node 26 floor | `f6a9bc5`            | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                                |
+| A3            | `ac9c50f`            | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status".                |
+| A5            | `c91cbdb`            | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                                 |
+| B1/B2         | `9c10659`            | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".                            |
+| A1            | `d7efbeb`            | `src/client/redact.ts`, `src/client/outbound.ts`; every outbound path masked; `SecretWarning`. See "A1 status".                                                         |
+| A2            | `a9c7e47`            | Clear all AI data and backup on `/about`, key re-check on load/focus. See "A2 status".                                                                                  |
+| A8            | `5676c26`            | Strike/restore history on timeline entries (`INCIDENT_VERSION` 2); merges carry it. See "A8 status".                                                                    |
+| A6            | `99c645c`            | `src/client/urls.ts`, `SafeLink`; model, stored and imported links made safe. See "A6 status".                                                                          |
+| A4            | `492af37`            | `src/client/durability.ts`: persist() on first record; SEV1/2 export reminder (`incident.exportReminderMinutes`). See "A4 status".                                      |
+| A7            | `cf8764c`            | `scripts/csp.mjs`, `serve-build --csp`; every e2e runs under the CSP; `e2e/csp.spec.ts`. See "A7 status".                                                               |
+| B6            | `bdf7aff`            | `scripts/smoke.sh` and `scripts/smoke.ps1`, run in CI against the preview server; `docs/operations.md`. See "B6 status".                                                |
+| B3            | `00bda20`            | `/about` Diagnostics (SHA, build time, index version, last error, masked Copy diagnostics); `redact.ts` scrubs the literal key on every outbound path. See "B3 status". |
+| B7            | `8d6da90`            | `IndexLoadError` (index failures never blame the LLM/CORS); a distinct banner headline per error kind. See "B7 status".                                                 |
+| B4            | `ee83156`            | `llm/resilience.ts`: timeouts, one retry, Retry-After; slow state and Cancel; one-deep question queue; new mock modes. See "B4 status".                                 |
+| B5            | `9d9d457`            | `client/freshness.ts`, `DocsUpdatedNotice`; pointer re-read on a hashed-file 404; deploy-side retention documented. See "B5 status".                                    |
+| B QA          | `00dfb25`, `c5878c2` | Workstream B review: masking order, queued `/next`, focus and announcements, smoke-script hardening. See "Workstream B QA".                                             |
 
 **Next, in order:**
 
-1. **B3–B7.** B3 extends `/about` (git SHA, build time, index version, last error, Copy diagnostics). B6 can reuse `scripts/serve-build.mjs`.
-2. **C, E and G** in parallel where it makes sense. G1 reuses `envStore`/`parseEnvFile` patterns and the `_env/` mapping in `serve-build.mjs`. D is now unblocked: the D6 handover reuses A5's import and `e2e/import.spec.ts`.
-3. **F (docs)** alongside, finished before the pilot.
+1. **C, E and G** in parallel where it makes sense. C1 hooks into `useRunClock().slow` (B4). G1 reuses the `envStore`/`parseEnvFile` patterns and the `_env/` mapping in `serve-build.mjs`. D is now unblocked: the D6 handover reuses A5's import and `e2e/import.spec.ts`.
+2. **D** (incident integrity), after or alongside C.
+3. **F (docs)** alongside, finished before the pilot. `docs/operations.md` already has the smoke check and the index deploy order (F2/F3).
 
 **Waiting on the owner** (outward-facing: ask, never do):
 
