@@ -239,7 +239,7 @@ export interface RunStorage {
 export const isChangeTagged = (r: Run): boolean =>
   r.workItemId !== undefined || (r as { change?: unknown }).change !== undefined;
 
-function isRun(v: unknown): v is Run {
+export function isRun(v: unknown): v is Run {
   const r = v as Run;
   return (
     !!r &&

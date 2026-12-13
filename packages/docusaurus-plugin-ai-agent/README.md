@@ -223,6 +223,23 @@ Everything the plugin keeps (API key, chats, work-log runs, incidents, settings)
 - **Versioned.** Each stored run, chat and incident has a schema version `v` (missing means 0). Schemas only gain fields. A record written by a newer version still loads, and saving it keeps its `v` and every field this version doesn't know.
 - **Never silently deleted.** A record that can't be read is moved aside to `ai-agent@<baseUrl>:quarantine:…` with its original text, not deleted. Incidents, open or closed, are never deleted automatically. A run tied to a work item is kept past `worklog.retentionDays` until its day has been exported after its last change.
 
+### Moving records to another browser
+
+Records live in one browser. To hand an incident over, or to carry on in another browser, download it and import it there:
+
+- **Incident:** on its report, choose **Download JSON** (`ai-agent.incident/v1`). On the other browser's incidents page, choose **Import incident JSON…**.
+- **Work log:** on the work log page, choose **Download work log** (`ai-agent.worklog/v1`, every run), then **Import work log…** on the other browser. The per-day Azure DevOps file is a different format and is refused here.
+
+Importing merges by id and never deletes anything:
+
+- Timeline entries, actions, escalations, pinned pages and run notes are joined.
+- A field that is empty on one side takes the other side's value.
+- A field both sides set differently keeps this browser's value. For an incident, the imported value is logged on the timeline as a system entry.
+- An entry edited in both browsers keeps the later edit, and every other version stays in its history.
+- A done action, or a ticked step, stays done.
+- Importing the same file again changes nothing. When two browsers import each other's exports, they end up with the same timeline.
+- Clearing a field, or un-striking an entry, does not carry over: the other side's value comes back on import.
+
 ## Swizzling
 
 Theme components: `SearchBar`, `AiAgentSearchPage`, `AiAgentChatPage`, `AiAgentIncidentPage` (including `AiAgentIncidentPage/Team`), `AiAgentWorklogPage`, `NavbarItem/ComponentTypes`, `Root`, and `AiAgent/*`.

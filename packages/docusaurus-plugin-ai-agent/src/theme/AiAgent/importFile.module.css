@@ -1,0 +1,24 @@
+.wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ai-agent-space-2);
+}
+.input {
+  display: none;
+}
+.ok,
+.error {
+  font-size: var(--ai-agent-font-sm);
+}
+.ok {
+  color: var(--ai-agent-success-text);
+}
+.error {
+  color: var(--ai-agent-danger-text);
+}
+/* A link in a line of text needs more than colour (WCAG 1.4.1). */
+.ok a,
+.error a {
+  text-decoration: underline;
+}

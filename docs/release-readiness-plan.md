@@ -111,6 +111,15 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 - The consumer test now serves its site at `/kb/`, and the `@smoke` suite checks that keys land under that prefix.
 - For A2: "Clear all AI data" must clear this site's prefix, plus un-prefixed keys if this site holds the legacy claim, not every `ai-agent*` key on the origin.
 
+**A5 status (2026-12-13): done.**
+
+- `src/client/importMerge.ts` holds pure merge functions (`mergeIncident`, `mergeEntry`, `mergeRun`) and parses `ai-agent.incident/v1` and the new `ai-agent.worklog/v1` (every run; the ADO day file can't round-trip). The UI is **Import incident JSON…** on /incident, and **Download work log** and **Import work log…** on /worklog, using the shared `theme/AiAgent/ImportFile.tsx`.
+- A conflict entry's id is `import-<hash(incident id, field, imported value)>`, so re-importing is a no-op and two browsers converge. Timeline order is now (`at`, `recordedAt`, `id`) (`byTime`), so merged copies sort the same way.
+- Run conflicts keep this browser's value and appear in the import summary only. Runs have no timeline, and adding notes would pollute the ADO export.
+- A new incident is imported without its `chatId`, because the chat stays in the original browser.
+- Known limits: clearing a field and un-striking an entry don't propagate (A8 adds strike history). Imported `link.url` values still need A6's URL hygiene.
+- Tests: `test/importMerge.test.ts` (round trip, re-import no-op, both-sides edits, newer-version fields) and `e2e/import.spec.ts` (two browser contexts). The a11y suite covers the import error and success states.
+
 ### B. Operability
 
 | ID  | Work                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Acceptance criteria                                                                                                                                              | Effort |

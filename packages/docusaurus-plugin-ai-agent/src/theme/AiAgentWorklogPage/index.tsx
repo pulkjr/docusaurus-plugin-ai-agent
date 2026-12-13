@@ -11,6 +11,8 @@ import { findPage } from '../../client/data.js';
 import { NOTE_KIND_LABEL, commandLabel, runNotes } from '../../client/annotations.js';
 import { siteStorage } from '../../client/siteStorage.js';
 import OwnerEmail from '../AiAgent/OwnerEmail.js';
+import ImportFile, { type ImportOutcome } from '../AiAgent/ImportFile.js';
+import { parseWorklogExport, worklogExport } from '../../client/importMerge.js';
 import {
   dayExport,
   exportFileName,
@@ -337,10 +339,31 @@ function DaySection({
   );
 }
 
+function importWorklog(text: string, log: WorklogApi): ImportOutcome {
+  const parsed = parseWorklogExport(text);
+  if ('error' in parsed) return { ok: false, message: parsed.error };
+  const r = log.importRuns(parsed.runs);
+  const parts = [
+    r.added && `${r.added} new ${r.added === 1 ? 'run' : 'runs'}`,
+    r.merged && `${r.merged} merged`,
+    r.conflicts &&
+      `${r.conflicts} ${r.conflicts === 1 ? 'field' : 'fields'} kept as they were here`,
+    parsed.skipped && `${parsed.skipped} incomplete skipped`,
+  ].filter(Boolean);
+  return {
+    ok: true,
+    message:
+      r.added || r.merged
+        ? `Imported: ${parts.join(', ')}.`
+        : `Nothing new: this browser already has every run in the file${parts.length ? ` (${parts.join(', ')})` : ''}.`,
+  };
+}
+
 /** What you worked on, by day, with the time each procedure step was ticked. */
 export default function AiAgentWorklogPage() {
   const { worklog } = useAiConfig();
   const log = useWorklog();
+  const siteUrl = useBaseUrl('/', { absolute: true });
   const history = useHistory();
   const now = useNow();
   const open = log.runs.filter((r) => !isComplete(r));
@@ -361,8 +384,34 @@ export default function AiAgentWorklogPage() {
           <h1 className={styles.h1}>Work log</h1>
           <p className={styles.lede}>
             Every procedure step you tick is logged here with the time, so you can see what you did
-            and carry on where you stopped. Kept in this browser for {worklog.retentionDays} days.
+            and carry on where you stopped. Kept in this browser for {worklog.retentionDays} days
+            (longer for runs tied to a work item that have not been exported since they changed).
           </p>
+          <div className={styles.toolbar}>
+            <Button
+              variant="ghost"
+              icon={<DownloadIcon />}
+              disabled={!log.runs.length}
+              title="Every run, to import in another browser"
+              onClick={() =>
+                download(
+                  `worklog-${localDate(Date.now())}.json`,
+                  JSON.stringify(
+                    worklogExport(log.runs, new URL(siteUrl, window.location.origin).href),
+                    null,
+                    2,
+                  ),
+                )
+              }
+            >
+              Download work log
+            </Button>
+            <ImportFile
+              label="Import work log…"
+              title="Add or merge runs from a work log downloaded in another browser"
+              onText={(text) => importWorklog(text, log)}
+            />
+          </div>
         </header>
 
         <InProgress runs={open} onResume={resume} />

@@ -445,8 +445,12 @@ export function statusOf(inc: Incident): Status {
 }
 
 /** Timeline in time order; ties keep the order they were written in. */
+/** Timeline order: when it happened, then when it was written, then id (so merged copies agree). */
+export const byTime = (a: TimelineEntry, b: TimelineEntry): number =>
+  a.at - b.at || a.recordedAt - b.recordedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export function sortedEntries(inc: Incident): TimelineEntry[] {
-  return [...inc.entries].sort((a, b) => a.at - b.at || a.recordedAt - b.recordedAt);
+  return [...inc.entries].sort(byTime);
 }
 
 export interface Metrics {
@@ -1168,7 +1172,7 @@ export interface IncidentStorage {
   setActor(name: string): void;
 }
 
-function isIncident(v: unknown): v is Incident {
+export function isIncident(v: unknown): v is Incident {
   const i = v as Incident;
   return (
     !!i &&

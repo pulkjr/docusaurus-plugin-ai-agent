@@ -936,3 +936,6 @@ textarea.input {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.pageHead > .toolbar {
+  margin-top: var(--ai-agent-space-3);
+}

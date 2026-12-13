@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
@@ -151,6 +152,36 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.goto('/incident');
       await expect(page.getByRole('link', { name: /Storage latency/ }).first()).toBeVisible();
       await audit(page, info, 'incident-list-active', ['main']);
+    });
+
+    test('import JSON: error and success status', async ({ page }, info) => {
+      const pick = (text: string) =>
+        page.getByTestId('import-file').setInputFiles({
+          name: 'x.json',
+          mimeType: 'application/json',
+          buffer: Buffer.from(text),
+        });
+      await prime(page, '/incident');
+      await pick('{nope');
+      await expect(page.getByRole('status').filter({ hasText: 'not JSON' })).toBeVisible();
+      await audit(page, info, 'incident-import-error', ['main']);
+
+      await declare(page, 'Import check');
+      await page.getByRole('tab', { name: /After-action report/ }).click();
+      const [file] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Download JSON' }).click(),
+      ]);
+      const json = await readFile((await file.path())!, 'utf8');
+      await page.goto('/incident');
+      await pick(json);
+      await expect(page.getByRole('status').filter({ hasText: 'Nothing new' })).toBeVisible();
+      await audit(page, info, 'incident-import-ok', ['main']);
+
+      await page.goto('/worklog');
+      await pick('{"schema":"ai-agent.worklog/v1","runs":[]}');
+      await expect(page.getByRole('status').filter({ hasText: 'Nothing new' })).toBeVisible();
+      await audit(page, info, 'worklog-import', ['main']);
     });
 
     test('overdue milestone', async ({ page }, info) => {

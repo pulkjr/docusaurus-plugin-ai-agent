@@ -18,6 +18,7 @@ import type { DocPage } from '../shared/types.js';
 import { incidents } from './useIncidents.js';
 import { getExportedAt, localDate } from './adoExport.js';
 import { onSiteStorage, siteStorage } from './siteStorage.js';
+import { mergeRun } from './importMerge.js';
 import { addRunNote, updateRunNote, type RunNote } from './annotations.js';
 
 /**
@@ -85,6 +86,16 @@ export interface WorklogApi {
     note: Omit<RunNote, 'id' | 'at'>,
   ) => Run | undefined;
   updateNote: (runId: string, noteId: string, patch: Parameters<typeof updateRunNote>[2]) => void;
+  /** Merge runs from another browser's work log download (plan A5). Re-import changes nothing. */
+  importRuns: (runs: Run[]) => RunImportSummary;
+}
+
+export interface RunImportSummary {
+  added: number;
+  merged: number;
+  unchanged: number;
+  /** Fields both browsers set differently; this browser's values were kept. */
+  conflicts: number;
 }
 
 export function useWorklog(): WorklogApi {
@@ -188,6 +199,27 @@ export function useWorklog(): WorklogApi {
       updateNote(runId, noteId, patch) {
         const run = storage?.load(runId) ?? snap.runs.find((r) => r.id === runId);
         if (run) put(updateRunNote(run, noteId, patch));
+      },
+      importRuns(runs) {
+        const sum: RunImportSummary = { added: 0, merged: 0, unchanged: 0, conflicts: 0 };
+        let list = snapshot.runs;
+        for (const imported of runs) {
+          const cur = storage?.load(imported.id) ?? list.find((r) => r.id === imported.id);
+          const m = mergeRun(cur, imported);
+          sum.conflicts += m.conflicts.length;
+          if (!m.changed) {
+            sum.unchanged++;
+            continue;
+          }
+          if (m.isNew) sum.added++;
+          else sum.merged++;
+          storage?.save(m.run);
+          list = [m.run, ...list.filter((r) => r.id !== m.run.id)];
+        }
+        if (sum.added || sum.merged) {
+          emit({ ...snapshot, runs: list.sort((a, b) => b.updatedAt - a.updatedAt) });
+        }
+        return sum;
       },
       remove(runId) {
         storage?.remove(runId);

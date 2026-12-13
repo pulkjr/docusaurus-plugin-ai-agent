@@ -1,0 +1,488 @@
+/**
+ * Import an incident or work log exported from another browser, merging it
+ * with what this browser already has (plan A5).
+ *
+ * Records are matched by id. Merging follows four rules:
+ *  - Lists (timeline entries, actions, escalations, pinned pages, run notes)
+ *    are joined by id. Nothing is dropped.
+ *  - A single-value field that is empty on one side takes the other side's value.
+ *  - A field both sides set differently keeps this browser's value. For an
+ *    incident the imported value goes on the timeline as a system entry, so
+ *    nothing is lost and the people involved can see it.
+ *  - An entry edited on both sides keeps the later edit as its text and every
+ *    other version in its revisions.
+ *
+ * Importing the same file twice changes nothing: a conflict entry's id comes
+ * from the imported value, so it is written once. Two browsers that import
+ * each other's exports end up with the same timeline.
+ */
+import {
+  byTime,
+  escalationsOf,
+  isIncident,
+  MILESTONE_LABEL,
+  pagesOf,
+  ROLE_LABEL,
+  utcStamp,
+  type Incident,
+  type Milestone,
+  type Role,
+  type TimelineEntry,
+} from './incident.js';
+import { isRun, type Run } from './worklog.js';
+import { versionOf } from './siteStorage.js';
+
+export const INCIDENT_SCHEMA = 'ai-agent.incident/v1';
+export const WORKLOG_SCHEMA = 'ai-agent.worklog/v1';
+/** Larger files are refused: an export is well under this. */
+export const MAX_IMPORT_BYTES = 5_000_000;
+
+// ---------- Helpers ----------
+
+type Obj = Record<string, unknown>;
+
+/** JSON with keys sorted, for comparing values. */
+export function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Obj;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stable(o[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'undefined';
+}
+
+const same = (a: unknown, b: unknown) => stable(a) === stable(b);
+const isEmpty = (v: unknown) => v === undefined || v === null || v === '';
+
+/** Short, stable hash (cyrb53) for deterministic ids. */
+export function hashId(s: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+export interface FieldConflict {
+  /** Path of the field, e.g. "title", "roles.ic", "actions.<id>.owner". */
+  field: string;
+  /** For people, e.g. "Incident commander". */
+  label: string;
+  local: unknown;
+  imported: unknown;
+}
+
+/** Merge one field into `out`: fill when empty here, else record a conflict. */
+function mergeField(
+  out: Obj,
+  key: string,
+  local: unknown,
+  imported: unknown,
+  conflicts: FieldConflict[],
+  field: string,
+  label: string,
+) {
+  if (isEmpty(imported) || same(local, imported)) return;
+  if (isEmpty(local)) out[key] = imported;
+  else conflicts.push({ field, label, local, imported });
+}
+
+/** Join two lists by key; items on both sides go through `both`. New items are appended. */
+function joinBy<T>(
+  local: T[],
+  imported: T[],
+  key: (t: T) => string,
+  both: (l: T, i: T) => T,
+): { list: T[]; added: number } {
+  const mine = new Map(local.map((t) => [key(t), t]));
+  const theirs = new Map(imported.map((t) => [key(t), t]));
+  const list = local.map((t) => {
+    const i = theirs.get(key(t));
+    return i === undefined ? t : both(t, i);
+  });
+  let added = 0;
+  for (const t of imported) {
+    if (!mine.has(key(t))) {
+      list.push(t);
+      mine.set(key(t), t);
+      added++;
+    }
+  }
+  return { list, added };
+}
+
+/** Fill-or-conflict on every field of two objects of the same kind. */
+function mergeRecord<T extends object>(
+  local: T,
+  imported: T,
+  conflicts: FieldConflict[],
+  path: string,
+  label: (key: string) => string,
+  skip: readonly string[] = [],
+): T {
+  const out: Obj = { ...(local as Obj) };
+  const l = local as Obj;
+  const i = imported as Obj;
+  for (const k of Array.from(new Set([...Object.keys(l), ...Object.keys(i)]))) {
+    if (skip.includes(k)) continue;
+    mergeField(out, k, l[k], i[k], conflicts, `${path}${k}`, label(k));
+  }
+  return out as T;
+}
+
+// ---------- Incidents ----------
+
+const lastEdit = (e: TimelineEntry) =>
+  Math.max(e.recordedAt, ...(e.revisions ?? []).map((r) => r.at));
+
+/** One entry edited in two places: later text wins, every version is kept. */
+export function mergeEntry(local: TimelineEntry, imported: TimelineEntry): TimelineEntry {
+  if (same(local, imported)) return local;
+  const [winner, loser] =
+    lastEdit(imported) > lastEdit(local) ? [imported, local] : [local, imported];
+  const revisions = joinBy(
+    local.revisions ?? [],
+    imported.revisions ?? [],
+    (r) => stable(r),
+    (r) => r,
+  ).list;
+  if (loser.text !== winner.text && !revisions.some((r) => r.text === loser.text)) {
+    revisions.push({
+      at: lastEdit(loser),
+      actor: loser.revisions?.at(-1)?.actor ?? loser.actor,
+      text: loser.text,
+    });
+  }
+  revisions.sort((a, b) => a.at - b.at || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+  const merged: TimelineEntry = { ...loser, ...winner };
+  if (revisions.length) merged.revisions = revisions;
+  const sentAt = winner.annotation?.sentAt ?? loser.annotation?.sentAt;
+  if (merged.annotation && sentAt !== undefined)
+    merged.annotation = { ...merged.annotation, sentAt };
+  return same(merged, local) ? local : merged;
+}
+
+const REVIEW_LABEL: Record<string, string> = {
+  draft: 'After-action review draft',
+  draftedAt: 'Review drafted at',
+  draftModel: 'Review draft model',
+  reviewedAt: 'Review signed off at',
+  reviewedBy: 'Review signed off by',
+  noActionsReason: 'Reason for no follow-up actions',
+};
+const FIELD_LABEL: Record<string, string> = {
+  ref: 'Reference',
+  title: 'Title',
+  severity: 'Severity',
+  services: 'Affected services',
+  impact: 'Impact',
+  workItemId: 'Work item',
+  closedAt: 'Closed at',
+  closedBy: 'Closed by',
+  closure: 'How it was closed',
+  milestoneRules: 'Milestone rules',
+  milestoneRulesAdoptedAt: 'Milestone rules adopted at',
+};
+const TIME_FIELDS =
+  /(^|\.)(closedAt|draftedAt|reviewedAt|milestones\.\w+|escalatedAt|engagedAt|releasedAt)$|At$/;
+
+function show(field: string, v: unknown): string {
+  if (typeof v === 'number' && TIME_FIELDS.test(field)) return utcStamp(v);
+  if (typeof v === 'string') return `“${v.length > 120 ? v.slice(0, 119) + '…' : v}”`;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return 'a different value (shown below)';
+}
+
+function conflictEntry(incId: string, c: FieldConflict, actor: string, now: number): TimelineEntry {
+  const long =
+    (typeof c.imported === 'string' && c.imported.length > 120) ||
+    (typeof c.imported === 'object' && c.imported !== null);
+  return {
+    id: `import-${hashId(`${incId}|${c.field}|${stable(c.imported)}`)}`,
+    at: now,
+    recordedAt: now,
+    actor: actor || 'Unknown',
+    category: 'note',
+    source: 'system',
+    text:
+      `Imported copy differs on ${c.label}: kept ${show(c.field, c.local)}, ` +
+      `the imported copy has ${show(c.field, c.imported)}.`,
+    ...(long
+      ? {
+          detail: typeof c.imported === 'string' ? c.imported : JSON.stringify(c.imported, null, 2),
+        }
+      : {}),
+  };
+}
+
+export interface IncidentMerge {
+  incident: Incident;
+  /** False when this browser already had everything in the file. */
+  changed: boolean;
+  /** The incident was not in this browser before. */
+  isNew: boolean;
+  added: { entries: number; actions: number; escalations: number; pages: number };
+  /** Fields both sides set differently (logged on the timeline, this browser's value kept). */
+  conflicts: FieldConflict[];
+}
+
+/** Fields handled on their own, not by the generic fill-or-conflict pass. */
+const INCIDENT_SPECIAL = [
+  'id',
+  'v',
+  'entries',
+  'actions',
+  'escalations',
+  'pages',
+  'roles',
+  'milestones',
+  'review',
+  'specialist',
+  'chatId',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+export function mergeIncident(
+  local: Incident | undefined,
+  imported: Incident,
+  actor: string,
+  now = Date.now(),
+): IncidentMerge {
+  if (!local) {
+    const { chatId: _chat, ...rest } = imported; // the chat stays in the other browser
+    return {
+      incident: rest,
+      changed: true,
+      isNew: true,
+      added: {
+        entries: imported.entries.length,
+        actions: imported.actions.length,
+        escalations: escalationsOf(imported).length,
+        pages: pagesOf(imported).length,
+      },
+      conflicts: [],
+    };
+  }
+  if (local.id !== imported.id) throw new Error('mergeIncident: ids differ');
+  const conflicts: FieldConflict[] = [];
+  const out = mergeRecord(
+    local,
+    imported,
+    conflicts,
+    '',
+    (k) => FIELD_LABEL[k] ?? k,
+    INCIDENT_SPECIAL,
+  );
+  out.roles = mergeRecord(
+    local.roles,
+    imported.roles ?? {},
+    conflicts,
+    'roles.',
+    (k) => ROLE_LABEL[k as Role] ?? k,
+  );
+  out.milestones = mergeRecord(
+    local.milestones,
+    imported.milestones ?? {},
+    conflicts,
+    'milestones.',
+    (k) => MILESTONE_LABEL[k as Milestone] ?? k,
+  );
+  out.review = mergeRecord(
+    local.review,
+    imported.review ?? { draft: '' },
+    conflicts,
+    'review.',
+    (k) => REVIEW_LABEL[k] ?? k,
+  );
+  // The briefing is regenerated freely: the later one wins, no conflict.
+  if (imported.specialist && (!local.specialist || imported.specialist.at > local.specialist.at)) {
+    out.specialist = imported.specialist;
+  }
+  out.createdAt = Math.min(local.createdAt, imported.createdAt);
+  if (versionOf(imported) > versionOf(local)) out.v = imported.v;
+
+  const actions = joinBy(
+    local.actions,
+    imported.actions ?? [],
+    (a) => a.id,
+    (l, i) => {
+      // Done is one-way: done anywhere is done.
+      const m = mergeRecord(
+        l,
+        i,
+        conflicts,
+        `actions.${l.id}.`,
+        (k) => `action “${l.text}” (${k})`,
+        ['id', 'done', 'createdAt'],
+      );
+      return { ...m, done: l.done || i.done };
+    },
+  );
+  out.actions = actions.list;
+
+  const escalations = joinBy(
+    escalationsOf(local),
+    escalationsOf(imported),
+    (e) => e.id,
+    (l, i) =>
+      mergeRecord(l, i, conflicts, `escalations.${l.id}.`, (k) => `escalation to ${l.to} (${k})`, [
+        'id',
+      ]),
+  );
+  if (escalations.list.length) out.escalations = escalations.list;
+
+  const pages = joinBy(
+    pagesOf(local),
+    pagesOf(imported),
+    (p) => p.url,
+    (l) => l,
+  );
+  if (pages.list.length) out.pages = pages.list;
+
+  const entries = joinBy(local.entries, imported.entries ?? [], (e) => e.id, mergeEntry);
+  const ids = new Set(entries.list.map((e) => e.id));
+  for (const c of conflicts) {
+    const e = conflictEntry(local.id, c, actor, now);
+    if (!ids.has(e.id)) {
+      entries.list.push(e);
+      ids.add(e.id);
+    }
+  }
+  out.entries = entries.list.sort(byTime);
+
+  const changed = !same({ ...out, updatedAt: 0 }, { ...local, updatedAt: 0 });
+  return {
+    incident: changed ? { ...out, updatedAt: Math.max(now, local.updatedAt) } : local,
+    changed,
+    isNew: false,
+    added: {
+      entries: entries.added,
+      actions: actions.added,
+      escalations: escalations.added,
+      pages: pages.added,
+    },
+    conflicts,
+  };
+}
+
+/** Read an `ai-agent.incident/v1` file. */
+export function parseIncidentExport(text: string): { incident: Incident } | { error: string } {
+  if (text.length > MAX_IMPORT_BYTES) return { error: 'The file is too large to be an export.' };
+  let doc: { schema?: unknown; incident?: unknown };
+  try {
+    doc = JSON.parse(text) as typeof doc;
+  } catch {
+    return { error: 'The file is not JSON.' };
+  }
+  if (doc?.schema !== INCIDENT_SCHEMA) {
+    return {
+      error:
+        typeof doc?.schema === 'string' && doc.schema.startsWith('ai-agent.incident/')
+          ? `The file is ${doc.schema}, which this version cannot read.`
+          : `The file is not an incident export (${INCIDENT_SCHEMA}).`,
+    };
+  }
+  if (!isIncident(doc.incident)) return { error: 'The incident in the file is incomplete.' };
+  return { incident: doc.incident };
+}
+
+// ---------- Work log ----------
+
+/** Every run, for moving a work log to another browser. Additive schema. */
+export function worklogExport(runs: Run[], siteUrl: string, now = Date.now()) {
+  return {
+    schema: WORKLOG_SCHEMA,
+    exportedAt: new Date(now).toISOString(),
+    site: siteUrl,
+    runs,
+  };
+}
+
+export interface RunMerge {
+  run: Run;
+  changed: boolean;
+  isNew: boolean;
+  addedNotes: number;
+  /** Fields both sides set differently (this browser's value kept). */
+  conflicts: FieldConflict[];
+}
+
+export function mergeRun(local: Run | undefined, imported: Run): RunMerge {
+  if (!local) {
+    return {
+      run: imported,
+      changed: true,
+      isNew: true,
+      addedNotes: imported.notes?.length ?? 0,
+      conflicts: [],
+    };
+  }
+  const conflicts: FieldConflict[] = [];
+  const out = mergeRecord(local, imported, conflicts, '', (k) => k, [
+    'id',
+    'v',
+    'done',
+    'notes',
+    'steps',
+    'startedAt',
+    'updatedAt',
+  ]);
+  // A step ticked in either browser is done; the earlier tick is when.
+  const done: Record<number, number> = { ...local.done };
+  for (const [k, t] of Object.entries(imported.done ?? {})) {
+    const n = Number(k);
+    done[n] = done[n] === undefined ? t : Math.min(done[n], t);
+  }
+  out.done = done;
+  const notes = joinBy(
+    local.notes ?? [],
+    imported.notes ?? [],
+    (n) => n.id,
+    (l, i) => mergeRecord(l, i, [], '', (k) => k),
+  );
+  if (notes.list.length) out.notes = notes.list;
+  out.startedAt = Math.min(local.startedAt, imported.startedAt);
+  if (versionOf(imported) > versionOf(local)) out.v = imported.v;
+  const changed = !same({ ...out, updatedAt: 0 }, { ...local, updatedAt: 0 });
+  return {
+    run: changed ? { ...out, updatedAt: Math.max(local.updatedAt, imported.updatedAt) } : local,
+    changed,
+    isNew: false,
+    addedNotes: notes.added,
+    conflicts,
+  };
+}
+
+/** Read an `ai-agent.worklog/v1` file. Runs that are incomplete are skipped and counted. */
+export function parseWorklogExport(
+  text: string,
+): { runs: Run[]; skipped: number } | { error: string } {
+  if (text.length > MAX_IMPORT_BYTES) return { error: 'The file is too large to be an export.' };
+  let doc: { schema?: unknown; runs?: unknown };
+  try {
+    doc = JSON.parse(text) as typeof doc;
+  } catch {
+    return { error: 'The file is not JSON.' };
+  }
+  if (doc?.schema !== WORKLOG_SCHEMA) {
+    return {
+      error:
+        doc?.schema === 'ai-agent.worklog.ado/v1'
+          ? 'That is a day export for Azure DevOps. Import a work log download (Download work log) instead.'
+          : `The file is not a work log export (${WORKLOG_SCHEMA}).`,
+    };
+  }
+  if (!Array.isArray(doc.runs)) return { error: 'The file has no runs.' };
+  const runs = doc.runs.filter(isRun);
+  return { runs, skipped: doc.runs.length - runs.length };
+}

@@ -80,6 +80,11 @@ export const DownloadIcon = ({ size = 14, className }: P) => (
     <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
   </svg>
 );
+export const UploadIcon = ({ size = 14, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 15V4M7 9l5-5 5 5M5 20h14" />
+  </svg>
+);
 export const PencilIcon = ({ size = 16, className }: P) => (
   <svg {...base(size)} className={className}>
     <path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z" />

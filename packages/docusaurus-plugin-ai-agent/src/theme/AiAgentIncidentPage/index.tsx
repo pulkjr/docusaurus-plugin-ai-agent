@@ -23,6 +23,8 @@ import {
   type Severity,
 } from '../../client/incident.js';
 import Button from '../AiAgent/Button.js';
+import ImportFile, { type ImportOutcome } from '../AiAgent/ImportFile.js';
+import { parseIncidentExport } from '../../client/importMerge.js';
 import IncidentDetail from './Detail.js';
 import styles from './styles.module.css';
 
@@ -208,10 +210,17 @@ function IncidentList() {
         <h1 className={styles.h1}>Incidents</h1>
         <p className={styles.lede}>
           Declare an incident to keep a timestamped (UTC) timeline of what was seen, tried and said,
-          then turn it into an after-action report. Records stay in this browser: open incidents are
-          never deleted, closed ones after {incident.retentionDays} days. Download the report to
-          keep it.
+          then turn it into an after-action report. Records stay in this browser and are never
+          deleted automatically. To carry one to another browser, download its JSON from the report
+          and import it there.
         </p>
+        <div className={styles.toolbar}>
+          <ImportFile
+            label="Import incident JSON…"
+            title="Add or merge an incident downloaded from another browser (Download JSON on its report)"
+            onText={(text) => importIncident(text, incident.route)}
+          />
+        </div>
       </header>
       {active ? (
         <section className={styles.callout} aria-label="Open incident">
@@ -253,6 +262,37 @@ function IncidentList() {
   );
 }
 
+function importIncident(text: string, route: string): ImportOutcome {
+  const parsed = parseIncidentExport(text);
+  if ('error' in parsed) return { ok: false, message: parsed.error };
+  const r = incidents.importRecord(parsed.incident);
+  const link = <Link to={incidentHref(route, r.incident.id)}>{r.incident.ref}</Link>;
+  if (r.isNew) {
+    return {
+      ok: true,
+      message: (
+        <>
+          Imported {link}: {r.incident.title}.
+        </>
+      ),
+    };
+  }
+  if (!r.changed) {
+    return { ok: true, message: <>Nothing new: {link} already has everything in this file.</> };
+  }
+  const n = r.added.entries;
+  const c = r.conflicts.length;
+  return {
+    ok: true,
+    message: (
+      <>
+        Merged into {link}: {n} new {n === 1 ? 'entry' : 'entries'}
+        {c > 0 && `, ${c} ${c === 1 ? 'difference' : 'differences'} logged on its timeline`}.
+      </>
+    ),
+  };
+}
+
 /** Incident mode: declare, keep the timeline, write and print the after-action report. */
 export default function AiAgentIncidentPage() {
   const { search } = useLocation();
@@ -273,8 +313,9 @@ export default function AiAgentIncidentPage() {
           <IncidentDetail inc={inc} />
         ) : id && ready ? (
           <p>
-            This incident is not in this browser. Incidents are stored per browser.{' '}
-            <Link to={incident.route}>See the incidents here</Link>.
+            This incident is not in this browser. Incidents are stored per browser: download its
+            JSON where it was recorded and import it on the{' '}
+            <Link to={incident.route}>incidents page</Link>.
           </p>
         ) : (
           <IncidentList />

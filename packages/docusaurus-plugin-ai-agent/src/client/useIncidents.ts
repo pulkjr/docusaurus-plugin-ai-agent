@@ -21,6 +21,7 @@ import {
 import { milestoneRulesOf, resolveMilestoneRules, type MilestoneRule } from './milestoneRules.js';
 import type { IncidentOptions } from '../shared/types.js';
 import { onSiteStorage, siteStorage } from './siteStorage.js';
+import { mergeIncident, type IncidentMerge } from './importMerge.js';
 
 /**
  * One incident store per page load, shared by the navbar clock, the agent
@@ -180,6 +181,17 @@ export const incidents = {
   },
   unpin(url: string, id = incidents.active()?.id) {
     if (id) incidents.update(id, (i) => unpinPage(i, url, snapshot.actor));
+  },
+  /**
+   * Merge an incident from another browser's export (plan A5). Matched by id:
+   * new entries are added, conflicts are logged on its timeline, and importing
+   * the same file again changes nothing.
+   */
+  importRecord(imported: Incident, now = Date.now()): IncidentMerge {
+    const cur = storage?.load(imported.id) ?? incidents.get(imported.id);
+    const r = mergeIncident(cur, imported, snapshot.actor, now);
+    if (r.changed) put(r.incident);
+    return r;
   },
   /** Add to a given incident's timeline (open ones only). */
   logTo(id: string, entry: NewEntry): boolean {

@@ -24,6 +24,13 @@
   margin: 0;
   color: var(--ai-agent-text-muted);
 }
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ai-agent-space-2);
+  margin-top: var(--ai-agent-space-3);
+}
 .h2 {
   margin: 0;
   font-size: var(--ai-agent-font-lg);
