@@ -1447,3 +1447,55 @@ button.incidentPill {
   color: var(--ai-agent-text-muted);
   font-size: var(--ai-agent-font-sm);
 }
+
+/* ---------- Help: commands, note prefixes, hotkeys (/help and the ? dialog) ---------- */
+
+.helpDialog {
+  width: min(40rem, calc(100vw - 2rem));
+  max-width: none;
+}
+.helpScroll {
+  max-height: min(60vh, 28rem);
+  overflow: auto;
+  margin-bottom: var(--ai-agent-space-3);
+}
+.helpInline {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ai-agent-space-1);
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-3);
+  border-bottom: 1px solid var(--ai-agent-border);
+  font-size: var(--ai-agent-font-sm);
+}
+.helpInlineScroll {
+  max-height: 14rem;
+  overflow: auto;
+  width: 100%;
+}
+.helpList dl {
+  margin: 0 0 var(--ai-agent-space-3);
+}
+.helpHeading {
+  margin: var(--ai-agent-space-2) 0 var(--ai-agent-space-1);
+  font-size: var(--ai-agent-font-md);
+}
+.helpRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-1) var(--ai-agent-space-3);
+  padding: var(--ai-agent-space-1) 0;
+  border-bottom: 1px solid var(--ai-agent-border);
+  font-size: var(--ai-agent-font-sm);
+}
+.helpRow dt {
+  flex: 0 0 13rem;
+  max-width: 100%;
+  font-weight: var(--ai-agent-weight-strong);
+  overflow-wrap: anywhere;
+}
+.helpRow dd {
+  flex: 1 1 14rem;
+  margin: 0;
+  color: var(--ai-agent-text-muted);
+}

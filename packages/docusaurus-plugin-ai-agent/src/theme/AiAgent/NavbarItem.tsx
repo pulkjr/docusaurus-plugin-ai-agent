@@ -8,7 +8,7 @@ import ChatSwitcher from './ChatSwitcher.js';
 import WorkTracker from './WorkTracker.js';
 import IncidentClock from './IncidentClock.js';
 import { IconButton } from './Button.js';
-import { AgentIcon, CloseIcon, ExpandIcon, KeyIcon, PlusIcon } from './icons.js';
+import { AgentIcon, CloseIcon, ExpandIcon, HelpIcon, KeyIcon, PlusIcon } from './icons.js';
 import styles from './styles.module.css';
 
 /**
@@ -29,7 +29,16 @@ export default function AiAgentNavbarItem({ mobile }: { mobile?: boolean; positi
 
 function AgentItem() {
   const config = useAiConfig();
-  const { panelOpen, setPanelOpen, newChat, openKeyModal, keyModalOpen, apiKey } = useAgent();
+  const {
+    panelOpen,
+    setPanelOpen,
+    newChat,
+    openKeyModal,
+    keyModalOpen,
+    apiKey,
+    helpOpen,
+    openHelp,
+  } = useAgent();
   const wrapRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
   const onChatPage = pathname === config.chatPageRoute;
@@ -37,7 +46,7 @@ function AgentItem() {
   useEffect(() => {
     if (!panelOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !keyModalOpen) setPanelOpen(false);
+      if (e.key === 'Escape' && !keyModalOpen && !helpOpen) setPanelOpen(false);
     };
     const onClick = (e: MouseEvent) => {
       const t = e.target as Node;
@@ -51,7 +60,7 @@ function AgentItem() {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onClick);
     };
-  }, [panelOpen, keyModalOpen, setPanelOpen]);
+  }, [panelOpen, keyModalOpen, helpOpen, setPanelOpen]);
 
   useEffect(() => {
     if (onChatPage) setPanelOpen(false);
@@ -83,6 +92,9 @@ function AgentItem() {
             </IconButton>
             <IconButton label="API key" onClick={openKeyModal}>
               <KeyIcon />
+            </IconButton>
+            <IconButton label="Keyboard shortcuts and commands" onClick={openHelp}>
+              <HelpIcon />
             </IconButton>
             <Link
               className={styles.iconButton}

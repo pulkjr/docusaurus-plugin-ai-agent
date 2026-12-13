@@ -205,6 +205,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: /^Incident SEV2/ }).click();
       await page.getByRole('button', { name: /^Add this page to INC-/ }).click();
       await page.keyboard.press('Escape');
+      // The add controls are hidden until the page's toggle is on (plan C5).
+      await expect(page.getByRole('button', { name: 'Record output', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Show note controls' }).click();
       await page.getByRole('button', { name: 'Record output', exact: true }).first().click();
       await page.getByLabel('Record output', { exact: true }).fill('esx01 Connected');
       await audit(page, info, 'annotator-editing', ['[data-ai-agent-notes-ui]']);
@@ -220,6 +223,41 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const frame = page.frameLocator('iframe[title^="Procedure:"]');
       await expect(frame.getByText('esx01 Connected')).toBeVisible();
       await audit(page, info, 'procedures-tab', ['main']);
+    });
+
+    test('help: the ? dialog and /help in the agent', async ({ page }, info) => {
+      await prime(page, '/docs/intro', { key: true });
+      await expect(page.getByRole('button', { name: 'Open docs agent' })).toBeVisible();
+      await expect(async () => {
+        await page.keyboard.press('?');
+        await expect(
+          page.getByRole('dialog', { name: 'Keyboard shortcuts and commands' }),
+        ).toBeVisible({
+          timeout: 500,
+        });
+      }).toPass();
+      await audit(page, info, 'help-dialog', ['dialog[open]']);
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Open docs agent' }).click();
+      const box = page.getByLabel('Message the docs agent');
+      await box.fill('/help');
+      await box.press('Enter');
+      await expect(page.getByRole('region', { name: 'Commands and shortcuts' })).toBeVisible();
+      await audit(page, info, 'help-inline', ['[role="dialog"][aria-label="Docs agent"]']);
+    });
+
+    test('runbook page with the note controls hidden and shown', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'vCenter 503');
+      await page.goto('/docs/runbooks/vcenter/restart-vcenter-services');
+      await expect(page.getByRole('button', { name: 'Show note controls' })).toBeVisible();
+      await audit(page, info, 'note-controls-hidden', ['[data-ai-agent-notes-ui]']);
+      await page.getByRole('button', { name: 'Show note controls' }).click();
+      await expect(page.getByRole('button', { name: 'Record output' }).first()).toBeVisible();
+      await audit(page, info, 'note-controls-shown', [
+        '[data-ai-agent-notes]',
+        '[data-ai-agent-notes-ui]',
+      ]);
     });
 
     test('environment file: about page, AI off and the service notice', async ({ page }, info) => {

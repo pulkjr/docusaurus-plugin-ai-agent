@@ -12,6 +12,10 @@ export const POINTER_FILE = 'index.json';
 export type AgentToolName = 'search_docs' | 'get_doc' | 'get_procedure';
 /** Slash commands handled in the browser (never sent to the LLM); skills can't use these names. */
 export const CLIENT_COMMANDS = {
+  help: {
+    description: 'List every command, note prefix and keyboard shortcut (no AI call)',
+    args: [],
+  },
   new: {
     description: 'Start a new chat. The current one stays in your chats.',
     args: [{ name: 'title', required: false }],

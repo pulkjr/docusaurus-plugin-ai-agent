@@ -100,6 +100,9 @@ test.describe('procedures in an incident', () => {
 
     // Output under the code block, with the secret warning.
     await expect(page.getByText(/^Notes go to INC-/)).toBeVisible();
+    // The add controls are hidden until the page's toggle is on (plan C5).
+    await expect(page.getByRole('button', { name: 'Record output', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show note controls' }).click();
     await page.getByRole('button', { name: 'Record output', exact: true }).first().click();
     const out = page.getByLabel('Record output', { exact: true });
     await out.fill('Name ConnectionState\nesx01 Connected\npassword=hunter2');
@@ -161,6 +164,7 @@ test.describe('procedures in an incident', () => {
   test('without an incident, notes go to the work log run and its ADO export', async ({ page }) => {
     await setup(page, STEP);
     await expect(page.getByText('Notes go to the work log')).toBeVisible();
+    await page.getByRole('button', { name: 'Show note controls' }).click();
     await page.getByRole('button', { name: 'Suggest an improvement' }).click();
     await page
       .getByPlaceholder('What should change in this procedure, and why?')

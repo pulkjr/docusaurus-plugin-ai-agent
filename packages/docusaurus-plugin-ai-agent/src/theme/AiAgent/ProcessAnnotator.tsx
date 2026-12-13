@@ -27,7 +27,14 @@ import {
 import Button from './Button.js';
 import styles from './annotator.module.css';
 
-const SHOW_KEY = 'ai-agent:showNotes';
+/**
+ * "1" when this site's note controls (Record output / Note / Improve) are shown.
+ * Off by default: the annotator only runs while an incident or a run is open,
+ * and the controls under every block and heading would push the commands down.
+ * A plain on/off preference, no schema. (The older `ai-agent:showNotes` key hid
+ * the notes themselves; it is no longer read.)
+ */
+const SHOW_KEY = 'ai-agent:noteControls';
 const SLOT_ATTR = 'data-ai-agent-notes';
 
 interface Scan {
@@ -84,16 +91,16 @@ function slotKey(p: ReturnType<typeof place>): string {
 
 function readShow(): boolean {
   try {
-    return siteStorage()?.getItem(SHOW_KEY) !== '0';
+    return siteStorage()?.getItem(SHOW_KEY) === '1';
   } catch {
-    return true;
+    return false;
   }
 }
 
 /**
  * Inline notes on docs pages: "Record output" under each code block, a note
- * button by each heading, and the notes already written shown where they
- * were written. Active while an incident is open, while working a procedure
+ * button by each heading (behind one "Show note controls" toggle per site, off
+ * by default), and the notes already written shown where they were written. Active while an incident is open, while working a procedure
  * (work log), or inside the Procedures tab's frame.
  */
 export default function ProcessAnnotator(): React.JSX.Element | null {
@@ -271,10 +278,10 @@ export default function ProcessAnnotator(): React.JSX.Element | null {
               {notes.length > 0 && ` · ${notes.filter((n) => !n.struck).length} on this page`}
             </span>
             <Button variant="ghost" onClick={toggleShow} aria-pressed={show}>
-              {show ? 'Hide notes' : 'Show notes'}
+              {show ? 'Hide note controls' : 'Show note controls'}
             </Button>
             {show && toolbar('page')}
-            {show && here.length > 0 && <Cards notes={here} />}
+            {here.length > 0 && <Cards notes={here} />}
           </div>,
           el,
           key,
@@ -282,7 +289,6 @@ export default function ProcessAnnotator(): React.JSX.Element | null {
       );
       continue;
     }
-    if (!show) continue;
     if (key === 'orphan') {
       if (here.length)
         portals.push(
@@ -299,11 +305,13 @@ export default function ProcessAnnotator(): React.JSX.Element | null {
         );
       continue;
     }
+    // Notes already written stay where they were written; only the add controls hide.
+    if (!show && here.length === 0) continue;
     portals.push(
       createPortal(
         <div className={styles.slot} data-slot={key.split('-')[0]}>
           {here.length > 0 && <Cards notes={here} />}
-          {toolbar(key)}
+          {show && toolbar(key)}
         </div>,
         el,
         key,

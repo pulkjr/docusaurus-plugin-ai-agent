@@ -7,8 +7,8 @@ import AiOffNotice from '../AiAgent/AiOffNotice.js';
 import ChatView from '../AiAgent/ChatView.js';
 import ChatList from '../AiAgent/ChatList.js';
 import ModelSelect from '../AiAgent/ModelSelect.js';
-import Button from '../AiAgent/Button.js';
-import { KeyIcon, PlusIcon } from '../AiAgent/icons.js';
+import Button, { IconButton } from '../AiAgent/Button.js';
+import { HelpIcon, KeyIcon, PlusIcon } from '../AiAgent/icons.js';
 import styles from './styles.module.css';
 
 /**
@@ -16,7 +16,7 @@ import styles from './styles.module.css';
  * Shares chats with the navbar panel.
  */
 export default function AiAgentChatPage() {
-  const { newChat, openKeyModal, activeChat, chats } = useAgent();
+  const { newChat, openKeyModal, openHelp, activeChat, chats } = useAgent();
   const { aiEnabled } = useAiConfig();
   if (!aiEnabled) {
     return (
@@ -61,6 +61,9 @@ export default function AiAgentChatPage() {
             <Button icon={<KeyIcon size={14} />} onClick={openKeyModal}>
               API key
             </Button>
+            <IconButton label="Keyboard shortcuts and commands" onClick={openHelp}>
+              <HelpIcon />
+            </IconButton>
           </header>
           <div className={styles.chat}>
             <ChatView variant="page" />

@@ -121,6 +121,10 @@ export interface AgentContextValue {
   fallbackHits: FallbackHit[];
   panelOpen: boolean;
   keyModalOpen: boolean;
+  /** The `?` dialog listing commands, note prefixes and hotkeys. */
+  helpOpen: boolean;
+  openHelp: () => void;
+  closeHelp: () => void;
   /** Sends now, or queues behind the running answer. `queueFull`: nothing was kept; the caller keeps the text. */
   send: (req: SendRequest) => SendResult;
   stop: () => void;
@@ -187,6 +191,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const [hitsByChat, setHitsByChat] = useState<Record<string, FallbackHit[]>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [keyModalOpen, setKeyModalOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const openHelp = useCallback(() => setHelpOpen(true), []);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
   const [draft, setDraft] = useState('');
   const pendingKeyReq = useRef<SendRequest | null>(null);
   const aborts = useRef(new Map<string, AbortController>());
@@ -908,6 +915,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       fallbackHits: hitsByChat[activeChat.id] ?? NO_HITS,
       panelOpen,
       keyModalOpen,
+      helpOpen,
+      openHelp,
+      closeHelp,
       send,
       stop,
       retry,
@@ -939,6 +949,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       hitsByChat,
       panelOpen,
       keyModalOpen,
+      helpOpen,
+      openHelp,
+      closeHelp,
       send,
       stop,
       retry,

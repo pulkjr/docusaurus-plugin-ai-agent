@@ -16,7 +16,11 @@ import { useWorklog } from '../../client/useWorklog.js';
 import { saveProcessNote } from '../../client/saveNote.js';
 import { pageKind } from './PinPage.js';
 import { useCurrentPage } from '../../client/hooks.js';
-import { availableSkills, parseSlashCommand } from '../../client/skills/render.js';
+import { parseSlashCommand } from '../../client/skills/render.js';
+import { useSkillsForContext } from './useSkillsForContext.js';
+import { clientCommandAvailable, usageOf } from '../../client/helpCatalog.js';
+import HelpList from './HelpList.js';
+import Button from './Button.js';
 import { CLIENT_COMMANDS, type ClientCommand, type Skill } from '../../shared/types.js';
 import { SendIcon, StopIcon } from './icons.js';
 import SecretWarning from './SecretWarning.js';
@@ -39,18 +43,9 @@ const CLIENT_COMMAND_ITEMS: Skill[] = Object.entries(CLIENT_COMMANDS).map(
 );
 const isClientCommand = (cmd: string): cmd is ClientCommand => cmd in CLIENT_COMMANDS;
 
-function skillUsage(s: Skill): string {
-  return `/${s.command}${s.args.map((a) => (a.required ? ` <${a.name}>` : ` [${a.name}]`)).join('')}`;
-}
+const skillUsage = (s: Skill): string => usageOf(s.command, s.args);
 
-export function useSkillsForContext(): Skill[] {
-  const { skills } = useAiConfig();
-  const { page, procedure } = useCurrentPage();
-  return useMemo(
-    () => availableSkills(skills, { hasPage: Boolean(page), hasProcedure: Boolean(procedure) }),
-    [skills, page, procedure],
-  );
-}
+export { useSkillsForContext };
 
 export default function Composer({ autoFocus = false }: { autoFocus?: boolean }) {
   const {
@@ -71,17 +66,18 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
   const history = useHistory();
   const clientItems = useMemo(
     () =>
-      CLIENT_COMMAND_ITEMS.filter(
-        (c) =>
-          (incident.enabled ||
-            !['incident', 'note', 'escalate', 'done', 'skip', 'pin'].includes(c.command)) &&
-          (incident.enabled || worklog.enabled || c.command !== 'output'),
+      CLIENT_COMMAND_ITEMS.filter((c) =>
+        clientCommandAvailable(c.command, {
+          incident: incident.enabled,
+          worklog: worklog.enabled,
+        }),
       ),
     [incident.enabled, worklog.enabled],
   );
   const [active, setActive] = useState(0);
   const [hint, setHint] = useState<string | null>(null);
   const [queueFull, setQueueFull] = useState(false);
+  const [helpShown, setHelpShown] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
 
@@ -103,6 +99,13 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
     const cmd = m?.[1];
     if (cmd && isClientCommand(cmd) && clientItems.some((c) => c.command === cmd)) {
       const arg = m?.[2]?.trim() ?? '';
+      if (cmd === 'help') {
+        // Local only: the catalog is built in the browser; nothing is sent anywhere.
+        setHelpShown(true);
+        setHint(null);
+        setText('');
+        return;
+      }
       if (cmd === 'escalate') {
         const { kind, to } = parseEscalate(arg);
         const open = incidents.active();
@@ -291,6 +294,16 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
             </li>
           ))}
         </ul>
+      )}
+      {helpShown && (
+        <section className={styles.helpInline} aria-label="Commands and shortcuts">
+          <div className={styles.helpInlineScroll} tabIndex={0}>
+            <HelpList headingLevel={3} />
+          </div>
+          <Button variant="ghost" onClick={() => setHelpShown(false)}>
+            Close help
+          </Button>
+        </section>
       )}
       {hint && <div className={styles.composerHint}>{hint}</div>}
       {queueFull && (
