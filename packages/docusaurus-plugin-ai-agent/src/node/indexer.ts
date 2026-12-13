@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import matter from 'gray-matter';
 import { extractPage, type ExtractedPage, type ExtractedSection } from './html.js';
@@ -132,6 +132,33 @@ function hash(content: string): string {
   return createHash('sha256').update(content).digest('hex').slice(0, 12);
 }
 
+/** Hashed index sets kept in dev: the current one plus the two before it. */
+export const KEEP_INDEX_SETS = 3;
+
+/**
+ * Deletes hashed manifest/chunks files except the newest KEEP_INDEX_SETS sets (by mtime).
+ * A set is a manifest plus a chunks file written together; `current` always counts and is kept.
+ */
+async function pruneOldSets(dir: string, current: string[]): Promise<void> {
+  const files = await readdir(dir).catch(() => [] as string[]);
+  const info = await Promise.all(
+    files
+      .filter((f) => /^(manifest|chunks)\.[0-9a-f]+\.json$/.test(f))
+      .map(async (f) => ({
+        f,
+        t: (await stat(path.join(dir, f)).catch(() => null))?.mtimeMs ?? 0,
+      })),
+  );
+  const newest = (kind: string) =>
+    info
+      .filter((i) => i.f.startsWith(`${kind}.`) && !current.includes(i.f))
+      .sort((a, b) => b.t - a.t || (a.f < b.f ? 1 : -1))
+      .slice(0, KEEP_INDEX_SETS - 1)
+      .map((i) => i.f);
+  const keep = new Set([...current, ...newest('manifest'), ...newest('chunks')]);
+  for (const i of info) if (!keep.has(i.f)) await rm(path.join(dir, i.f), { force: true });
+}
+
 /** Write content-hashed data files plus the fixed-name pointer. Returns the pointer. */
 export async function writeIndexFiles(
   outDir: string,
@@ -139,11 +166,6 @@ export async function writeIndexFiles(
 ): Promise<IndexPointer> {
   const dir = path.join(outDir, DATA_DIR);
   await mkdir(dir, { recursive: true });
-  // Drop stale hashed files from previous dev runs.
-  for (const f of await readdir(dir).catch(() => [] as string[])) {
-    if (/^(manifest|chunks)\.[0-9a-f]+\.json$/.test(f))
-      await rm(path.join(dir, f), { force: true });
-  }
   const version = hash(JSON.stringify(data));
   const manifestJson = JSON.stringify({ version, ...data.manifest } satisfies Manifest);
   const chunksJson = JSON.stringify({ version, ...data.chunks } satisfies ChunksFile);
@@ -157,6 +179,10 @@ export async function writeIndexFiles(
     manifest: manifestName,
     chunks: chunksName,
   };
+  // In dev the folder persists across rebuilds: keep the newest few sets so an open tab can
+  // still fetch the files its pointer named. (`docusaurus build` empties the folder; keeping
+  // old files across deploys is a deploy-side job, see docs/operations.md.)
+  await pruneOldSets(dir, [manifestName, chunksName]);
   await writeFile(path.join(dir, POINTER_FILE), JSON.stringify(pointer));
   return pointer;
 }

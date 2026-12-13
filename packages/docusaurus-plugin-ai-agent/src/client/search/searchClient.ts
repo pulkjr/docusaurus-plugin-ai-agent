@@ -1,4 +1,4 @@
-import { loadDocsData } from '../data.js';
+import { loadDocsData, subscribeDocsData } from '../data.js';
 import { SearchEngine, type ChunkHit, type SearchOptions, type SearchResponse } from './engine.js';
 import type { WorkerRequest, WorkerResponse } from './protocol.js';
 
@@ -13,6 +13,8 @@ export interface SearchClient {
   ready: Promise<void>;
   search(query: string, options?: SearchOptions): Promise<SearchResponse>;
   searchChunks(query: string, limit?: number, type?: string): Promise<ChunkHit[]>;
+  /** Rebuilds the index from the (newer) docs data; searches use the old one until then. */
+  reload(): Promise<void>;
 }
 
 class WorkerSearchClient implements SearchClient {
@@ -25,7 +27,7 @@ class WorkerSearchClient implements SearchClient {
 
   constructor(
     private worker: Worker,
-    dataPath: string,
+    private dataPath: string,
   ) {
     // A worker that fails to load or crashes (bundler quirk, CSP worker-src, old browser)
     // rejects everything pending, so getSearchClient can fall back to the main thread.
@@ -60,6 +62,11 @@ class WorkerSearchClient implements SearchClient {
     });
   }
 
+  async reload() {
+    await this.ready;
+    await this.call({ type: 'reload', dataPath: this.dataPath });
+  }
+
   async search(query: string, options?: SearchOptions) {
     await this.ready;
     return this.call<SearchResponse>({ type: 'search', query, options });
@@ -74,9 +81,13 @@ class WorkerSearchClient implements SearchClient {
 class InlineSearchClient implements SearchClient {
   private engine: Promise<SearchEngine>;
   ready: Promise<void>;
-  constructor(dataPath: string) {
+  constructor(private dataPath: string) {
     this.engine = loadDocsData(dataPath).then((d) => new SearchEngine(d.pages, d.chunks));
     this.ready = this.engine.then(() => undefined);
+  }
+  async reload() {
+    const d = await loadDocsData(this.dataPath);
+    this.engine = Promise.resolve(new SearchEngine(d.pages, d.chunks));
   }
   async search(query: string, options?: SearchOptions) {
     return (await this.engine).search(query, options);
@@ -112,6 +123,10 @@ class ResilientSearchClient implements SearchClient {
     this.ready = this.impl.then(() => undefined);
   }
 
+  async reload() {
+    await (await this.impl).reload();
+  }
+
   async search(query: string, options?: SearchOptions) {
     return (await this.impl).search(query, options);
   }
@@ -135,7 +150,15 @@ export function getSearchClient(dataPath: string): SearchClient {
       worker = undefined;
     }
     c = new ResilientSearchClient(dataPath, worker);
-    c.ready.catch(() => clients.delete(dataPath));
+    // A newer index replaced the cached data: rebuild the search index from it.
+    const client = c;
+    const off = subscribeDocsData(() => {
+      client.reload().catch(() => undefined);
+    });
+    c.ready.catch(() => {
+      clients.delete(dataPath);
+      off();
+    });
     clients.set(dataPath, c);
   }
   return c;

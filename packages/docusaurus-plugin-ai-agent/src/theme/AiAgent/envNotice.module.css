@@ -38,3 +38,17 @@
 .offText a {
   text-decoration: underline;
 }
+
+/* "Docs updated — Reload": a slim bar, same family as the site notice. */
+.updateNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ai-agent-space-2);
+  padding: var(--ai-agent-space-2) var(--ai-agent-space-4);
+  border-bottom: 1px solid var(--ai-agent-border-strong);
+  background: var(--ai-agent-surface);
+  font-size: var(--ai-agent-font-sm);
+  line-height: var(--ai-agent-leading);
+}

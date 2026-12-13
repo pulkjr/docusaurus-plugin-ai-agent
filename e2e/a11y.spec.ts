@@ -292,6 +292,28 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'index-load-error', ['main']);
     });
 
+    test('docs updated prompt', async ({ page }, info) => {
+      await page.clock.install({ time: new Date('2026-12-01T09:00:00Z') });
+      let served = 0;
+      await page.route('**/ai-agent/index.json', async (route) => {
+        const res = await route.fetch();
+        if (served++ === 0) return route.fulfill({ response: res });
+        const pointer = await res.json();
+        return route.fulfill({
+          response: res,
+          json: { ...pointer, version: 'a11yupdated01' },
+        });
+      });
+      await prime(page, '/docs/intro');
+      // The watcher starts after the first index load: retry until it is armed.
+      await expect(async () => {
+        await page.clock.fastForward(61_000);
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(page.getByTestId('docs-updated')).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 15_000 });
+      await audit(page, info, 'docs-updated', ['[data-testid="docs-updated"]']);
+    });
+
     test('about page: clear all AI data, confirm with an open incident', async ({ page }, info) => {
       await prime(page, '/incident');
       await declare(page, 'Storage latency');

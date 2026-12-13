@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { loadDocsData } from '../data.js';
+import { loadDocsData, refreshDocsData } from '../data.js';
 import { SearchEngine } from './engine.js';
 import type { WorkerRequest, WorkerResponse } from './protocol.js';
 
@@ -14,6 +14,15 @@ scope.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     if (msg.type === 'init') {
       engine ??= loadDocsData(msg.dataPath).then((d) => new SearchEngine(d.pages, d.chunks));
       await engine;
+      reply({ id: msg.id, ok: true, result: null });
+      return;
+    }
+    if (msg.type === 'reload') {
+      // Keep answering from the old index until the new one is ready.
+      const next = await refreshDocsData(msg.dataPath).then(
+        (d) => new SearchEngine(d.pages, d.chunks),
+      );
+      engine = Promise.resolve(next);
       reply({ id: msg.id, ok: true, result: null });
       return;
     }

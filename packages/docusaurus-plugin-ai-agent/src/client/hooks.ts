@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from '@docusaurus/router';
 import { useAiConfig } from './config.js';
-import { findPage, findProcedure, loadDocsData, type DocsData } from './data.js';
+import { findPage, findProcedure, loadDocsData, subscribeDocsData, type DocsData } from './data.js';
 import { getSearchClient } from './search/searchClient.js';
 import type { SearchOptions, SearchResponse } from './search/engine.js';
 import type { DocPage } from '../shared/types.js';
@@ -16,8 +16,16 @@ export function useDocsData(enabled = true): { data?: DocsData; error?: Error } 
       (data) => alive && setState({ data }),
       (error: Error) => alive && setState({ error }),
     );
+    // A newer index was swapped in: use it from now on.
+    const off = subscribeDocsData(() => {
+      loadDocsData(dataPath).then(
+        (data) => alive && setState({ data }),
+        () => undefined,
+      );
+    });
     return () => {
       alive = false;
+      off();
     };
   }, [dataPath, enabled]);
   return state;

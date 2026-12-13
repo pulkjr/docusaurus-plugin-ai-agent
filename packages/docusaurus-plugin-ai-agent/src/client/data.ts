@@ -1,5 +1,11 @@
 import { recordError, setIndexVersion } from './diagnostics.js';
-import { indexInvalidError, indexMissingError, indexNetworkError } from './indexErrors.js';
+import {
+  IndexLoadError,
+  indexInvalidError,
+  indexMissingError,
+  indexNetworkError,
+} from './indexErrors.js';
+import { markUpdated, startFreshnessWatch } from './freshness.js';
 import type { ChunksFile, DocChunk, DocPage, IndexPointer, Manifest } from '../shared/types.js';
 
 export interface DocsData {
@@ -78,21 +84,75 @@ export function buildDocsData(manifest: Manifest, chunksFile: ChunksFile): DocsD
   };
 }
 
+/** The pointer is tiny and must always be fresh; hashed files are immutable. */
+const fetchPointer = (dataPath: string) =>
+  getJson<IndexPointer>(`${dataPath}index.json`, isPointer, { cache: 'no-cache' });
+
+async function loadSet(dataPath: string, pointer: IndexPointer): Promise<DocsData> {
+  const [manifest, chunks] = await Promise.all([
+    getJson<Manifest>(dataPath + pointer.manifest, isManifest),
+    getJson<ChunksFile>(dataPath + pointer.chunks, isChunks),
+  ]);
+  return buildDocsData(manifest, chunks);
+}
+
+const dataListeners = new Set<() => void>();
+
+/** Called after the cached docs data was swapped for a newer index. Returns an unsubscriber. */
+export function subscribeDocsData(listener: () => void): () => void {
+  dataListeners.add(listener);
+  return () => dataListeners.delete(listener);
+}
+
+/**
+ * Looks at index.json; when its version changed, loads the new set in the background and
+ * swaps it in (search uses it at once), then raises the "Docs updated" prompt. A failure
+ * keeps the old data and says nothing: the next check tries again.
+ */
+export async function checkForUpdate(dataPath: string): Promise<boolean> {
+  const current = await cache.get(dataPath);
+  if (!current) return false;
+  const pointer = await fetchPointer(dataPath);
+  if (pointer.version === current.version) return false;
+  const next = await loadSet(dataPath, pointer);
+  cache.set(dataPath, Promise.resolve(next));
+  setIndexVersion(pointer.version);
+  for (const l of Array.from(dataListeners)) l();
+  markUpdated(pointer.version);
+  return true;
+}
+
+/** Drops the cached data and loads it again (the search worker's own copy). */
+export function refreshDocsData(dataPath: string): Promise<DocsData> {
+  cache.delete(dataPath);
+  return loadDocsData(dataPath);
+}
+
 /** Load (once per dataPath) the manifest + chunks produced at build time. */
 export function loadDocsData(dataPath: string): Promise<DocsData> {
   let p = cache.get(dataPath);
   if (!p) {
     p = (async () => {
-      // The pointer is tiny and must always be fresh; hashed files are immutable.
-      const pointer = await getJson<IndexPointer>(`${dataPath}index.json`, isPointer, {
-        cache: 'no-cache',
-      });
+      const pointer = await fetchPointer(dataPath);
       setIndexVersion(pointer.version);
-      const [manifest, chunks] = await Promise.all([
-        getJson<Manifest>(dataPath + pointer.manifest, isManifest),
-        getJson<ChunksFile>(dataPath + pointer.chunks, isChunks),
-      ]);
-      return buildDocsData(manifest, chunks);
+      let data: DocsData;
+      let moved = false;
+      try {
+        data = await loadSet(dataPath, pointer);
+      } catch (err) {
+        // A deploy replaced the hashed files after we read the pointer: read it once more.
+        if (!(err instanceof IndexLoadError) || err.kind !== 'index-missing') throw err;
+        const again = await fetchPointer(dataPath);
+        if (again.version === pointer.version) throw err;
+        setIndexVersion(again.version);
+        data = await loadSet(dataPath, again);
+        moved = true;
+      }
+      startFreshnessWatch(dataPath, async () => {
+        await checkForUpdate(dataPath);
+      });
+      if (moved) markUpdated(data.version);
+      return data;
     })();
     p.catch((err: unknown) => {
       cache.delete(dataPath);
