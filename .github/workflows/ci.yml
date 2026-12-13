@@ -90,6 +90,21 @@ jobs:
         run: node scripts/check-neutral-build.mjs examples/site/build
       - name: Validate the shipped example environment files
         run: node packages/docusaurus-plugin-ai-agent/lib/cli.js validate-env packages/docusaurus-plugin-ai-agent/schemas/examples/*.json e2e/env/ai-agent.env.json
+      - name: Smoke check (smoke.sh and smoke.ps1 against the preview server)
+        env:
+          AI_AGENT_SMOKE_KEY: mock-key # the mock LLM accepts any key but 'bad'; not a secret
+        run: |
+          node examples/site/mock-llm/server.mjs &
+          node scripts/serve-build.mjs --dir examples/site/build --env-dir e2e/env --port 3210 &
+          trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+          for i in $(seq 1 50); do
+            curl -fs http://localhost:4010/health >/dev/null && curl -fs http://localhost:3210/ >/dev/null && break
+            sleep 0.2
+          done
+          scripts/smoke.sh http://localhost:3210/
+          scripts/smoke.sh --air-gapped http://localhost:3210/
+          pwsh -NoProfile -File scripts/smoke.ps1 http://localhost:3210/
+          pwsh -NoProfile -File scripts/smoke.ps1 -AirGapped http://localhost:3210/
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Functional e2e
