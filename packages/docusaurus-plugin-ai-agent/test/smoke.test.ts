@@ -2,7 +2,7 @@
 // free port (never 3000/3210), with a stub proxy on another free port.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -122,15 +122,25 @@ describe.runIf(hasCurl)('scripts/smoke.sh', () => {
     void site2;
   });
 
-  it('passes every check against a healthy deployment', async () => {
-    const { code, out } = await run([url]);
+  const cli = path.join(root, 'packages/docusaurus-plugin-ai-agent/lib/cli.js');
+
+  async function healthy(validator: string) {
+    const { code, out } = await run([url], { AI_AGENT_SMOKE_VALIDATOR: validator });
     expect(out).not.toMatch(/^FAIL/m);
     expect(out).toMatch(/PASS {2}index\.json/);
     expect(out).toMatch(/PASS {2}hashed file manifest\.aaaaaaaaaaaa\.json/);
-    expect(out).toMatch(/PASS {2}environment file validates/);
     expect(out).toMatch(/PASS {2}CORS preflight/);
     expect(out).toMatch(/PASS {2}GET \/models/);
     expect(code).toBe(0);
+    return out;
+  }
+
+  it.skipIf(!existsSync(cli))('passes every check, validating with validate-env', async () => {
+    expect(await healthy(cli)).toMatch(/PASS {2}environment file validates/);
+  });
+
+  it('passes every check with the JSON fallback validator', async () => {
+    expect(await healthy('none')).toMatch(/full validation skipped/);
   });
 
   it('skips the proxy checks with --air-gapped', async () => {

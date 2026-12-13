@@ -81,7 +81,12 @@ elif ! printf '%s' "$CC" | grep -qi 'no-cache'; then fail "environment file: Cac
 else
   pass "environment file: 200, Cache-Control: $CC"
   CLI=
-  if command -v node >/dev/null 2>&1; then
+  # AI_AGENT_SMOKE_VALIDATOR=<cli.js> forces that validator; =none forces the JSON fallback.
+  if [ "${AI_AGENT_SMOKE_VALIDATOR:-}" = none ]; then
+    :
+  elif [ -n "${AI_AGENT_SMOKE_VALIDATOR:-}" ]; then
+    CLI=$AI_AGENT_SMOKE_VALIDATOR
+  elif command -v node >/dev/null 2>&1; then
     D=$(cd "$(dirname "$0")" && pwd)
     for c in "$D/../packages/docusaurus-plugin-ai-agent/lib/cli.js" "$D/../node_modules/docusaurus-plugin-ai-agent/lib/cli.js"; do
       [ -f "$c" ] && { CLI=$c; break; }

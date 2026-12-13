@@ -97,7 +97,7 @@ jobs:
           node examples/site/mock-llm/server.mjs &
           node scripts/serve-build.mjs --dir examples/site/build --env-dir e2e/env --port 3210 &
           trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
-          for i in $(seq 1 50); do
+          for _ in $(seq 1 50); do
             curl -fs http://localhost:4010/health >/dev/null && curl -fs http://localhost:3210/ >/dev/null && break
             sleep 0.2
           done
