@@ -104,11 +104,53 @@ jobs:
             test-results/
           retention-days: 7
 
+  consumer:
+    name: Packed tarball in Docusaurus ${{ matrix.docusaurus }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported (peer floor). Fresh installs of Docusaurus < 3.10 break on
+          # today's webpack, so pin the webpack of that release's era, as a lockfile would.
+          - docusaurus: '3.5.2'
+            webpack: '5.94.0'
+          - docusaurus: '^3'
+            webpack: ''
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: npm pack, install into a fresh site, build, smoke e2e
+        env:
+          DOCUSAURUS: ${{ matrix.docusaurus }}
+          WEBPACK: ${{ matrix.webpack }}
+        run: node scripts/consumer-test.mjs --docusaurus "$DOCUSAURUS" ${WEBPACK:+--webpack "$WEBPACK"}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: consumer-report-${{ strategy.job-index }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
   # Single required status check for branch protection.
   ci-ok:
     name: CI OK
     if: always()
-    needs: [lint, test, e2e]
+    needs: [lint, test, e2e, consumer]
     runs-on: ubuntu-latest
     steps:
       - name: All CI jobs passed

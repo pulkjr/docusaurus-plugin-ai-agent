@@ -8,7 +8,7 @@
     "examples/*"
   ],
   "engines": {
-    "node": ">=20.0"
+    "node": ">=22.0"
   },
   "scripts": {
     "build": "npm run build -w docusaurus-plugin-ai-agent && npm run build -w example-site",
@@ -25,6 +25,7 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test --grep-invert @a11y",
     "test:a11y": "playwright test --grep @a11y --output test-results/a11y",
+    "test:consumer": "node scripts/consumer-test.mjs",
     "validate:skills": "npm run validate:skills -w example-site",
     "prepare": "husky || true"
   },

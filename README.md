@@ -137,15 +137,15 @@ So the plugin's own UI passes WCAG 2.2 AA with any palette that gives `--ifm-col
 
 ## Quality gates and DevSecOps
 
-| Workflow         | Gate                                                                                                                                                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ci.yml`         | Prettier check, ESLint, typecheck, skills validation, unit tests (Node 22 and 24) with coverage, site build, Playwright e2e, then axe (WCAG 2.2 AA, any impact, light + dark) as its own step. A unit test keeps the CSS on the design tokens. `CI OK` is the single required check. |
-| `pr-lint.yml`    | Conventional PR title (drives release-please), Prettier on changed files                                                                                                                                                                                                             |
-| `security.yml`   | gitleaks (full history + tree, checksum-verified binary), dependency review (high+ CVEs, copyleft licences), `npm audit --audit-level=high`, `npm audit signatures`, OSV-Scanner (SARIF), actionlint + zizmor                                                                        |
-| `codeql.yml`     | CodeQL `security-extended` for JavaScript/TypeScript                                                                                                                                                                                                                                 |
-| `scorecard.yml`  | OpenSSF Scorecard                                                                                                                                                                                                                                                                    |
-| `release.yml`    | release-please, then npm publish with **provenance** (OIDC trusted publishing), build attestation, CycloneDX SBOM attached to the release                                                                                                                                            |
-| `dependabot.yml` | Weekly grouped npm and Actions updates with a 7-day cooldown                                                                                                                                                                                                                         |
+| Workflow         | Gate                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`         | Prettier check, ESLint, typecheck, skills validation, unit tests (Node 22 and 24) with coverage, site build, Playwright e2e, then axe (WCAG 2.2 AA, any impact, light + dark) as its own step, and the packed-tarball consumer test (fresh Docusaurus 3.5.2 and 3.latest sites). Unit tests keep the CSS on the design tokens and browser code safe for Babel loose mode. `CI OK` is the single required check. |
+| `pr-lint.yml`    | Conventional PR title (drives release-please), Prettier on changed files                                                                                                                                                                                                                                                                                                                                        |
+| `security.yml`   | gitleaks (full history + tree, checksum-verified binary), dependency review (high+ CVEs, copyleft licences), `npm audit --audit-level=high`, `npm audit signatures`, OSV-Scanner (SARIF), actionlint + zizmor                                                                                                                                                                                                   |
+| `codeql.yml`     | CodeQL `security-extended` for JavaScript/TypeScript                                                                                                                                                                                                                                                                                                                                                            |
+| `scorecard.yml`  | OpenSSF Scorecard                                                                                                                                                                                                                                                                                                                                                                                               |
+| `release.yml`    | release-please; once `CI OK` passed on the release commit, the `.tgz`, `SHA256SUMS`, CycloneDX SBOM and a build attestation go on the GitHub release. npm publish (provenance, trusted publishing) is a separate manual run                                                                                                                                                                                     |
+| `dependabot.yml` | Weekly grouped npm and Actions updates with a 7-day cooldown                                                                                                                                                                                                                                                                                                                                                    |
 
 All actions are pinned to commit SHAs and every job runs `step-security/harden-runner`. Root `overrides` patch the vulnerable transitive dependencies of Docusaurus 3.10 (`tinypool`, `websocket-driver`, `serialize-javascript`, `uuid`). Locally, Husky runs Prettier on staged files, plus `gitleaks` if it is installed.
 
@@ -153,13 +153,14 @@ To finish setup on GitHub (branch rulesets, secret scanning, push protection, th
 
 ## Scripts
 
-| Command                           | Does                                               |
-| --------------------------------- | -------------------------------------------------- |
-| `npm run format` / `format:check` | Prettier write / check                             |
-| `npm run lint`                    | ESLint                                             |
-| `npm run typecheck`               | `tsc --noEmit` for the plugin and the example site |
-| `npm test` / `test:coverage`      | Vitest unit tests                                  |
-| `npm run build`                   | Build the plugin and the example site              |
-| `npm run test:e2e`                | Playwright e2e (needs `npm run build` first)       |
-| `npm run test:a11y`               | axe checks of the plugin UI, light and dark        |
-| `npm run validate:skills`         | `docusaurus ai-agent:validate` on the example site |
+| Command                                    | Does                                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `npm run format` / `format:check`          | Prettier write / check                                                                            |
+| `npm run lint`                             | ESLint                                                                                            |
+| `npm run typecheck`                        | `tsc --noEmit` for the plugin and the example site                                                |
+| `npm test` / `test:coverage`               | Vitest unit tests                                                                                 |
+| `npm run build`                            | Build the plugin and the example site                                                             |
+| `npm run test:e2e`                         | Playwright e2e (needs `npm run build` first; serves the build on :3210, override with `E2E_PORT`) |
+| `npm run test:consumer -- --docusaurus ^3` | Pack the plugin, install it into a fresh Docusaurus site, build and run the `@smoke` e2e          |
+| `npm run test:a11y`                        | axe checks of the plugin UI, light and dark                                                       |
+| `npm run validate:skills`                  | `docusaurus ai-agent:validate` on the example site                                                |
