@@ -1,0 +1,35 @@
+/* SEV1/SEV2 "save a copy" reminder (plan A4). Only --ai-agent-* tokens and Infima vars. */
+.reminder {
+  position: fixed;
+  right: var(--ai-agent-space-4);
+  bottom: var(--ai-agent-space-4);
+  z-index: calc(var(--ifm-z-index-fixed) + 1);
+  max-width: min(26rem, calc(100vw - 2 * var(--ai-agent-space-4)));
+  padding: var(--ai-agent-space-3) var(--ai-agent-space-4);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-left: 3px solid var(--ifm-color-warning-dark);
+  border-radius: var(--ai-agent-radius-surface);
+  background: var(--ai-agent-surface);
+  box-shadow: var(--ifm-global-shadow-md);
+  font-size: var(--ai-agent-font-sm);
+  line-height: var(--ai-agent-leading);
+}
+.title {
+  margin: 0 0 var(--ai-agent-space-1);
+  font-size: var(--ai-agent-font-md);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.text {
+  margin: 0 0 var(--ai-agent-space-2);
+  color: var(--ai-agent-text-muted);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-2);
+}
+@media print {
+  .reminder {
+    display: none;
+  }
+}

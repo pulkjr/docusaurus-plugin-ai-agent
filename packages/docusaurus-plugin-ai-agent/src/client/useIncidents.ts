@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react';
+import { requestPersistentStorage } from './durability.js';
 import { useAiConfig } from './config.js';
 import {
   ACTIVE_INCIDENT_KEY,
@@ -133,6 +134,7 @@ export const incidents = {
     inc.milestoneRules = siteRules;
     put(inc);
     incidents.setActive(inc.id);
+    void requestPersistentStorage(); // A4: keep this browser's records from eviction
     return inc;
   },
   /** The site's milestone rules (what a new incident gets). */

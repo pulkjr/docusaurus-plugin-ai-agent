@@ -201,6 +201,8 @@ export interface IncidentOptions {
   retentionDays: number;
   /** Log each docs page opened during an incident (once per page) to its timeline. */
   logPageViews: boolean;
+  /** While a SEV1/SEV2 incident is open, remind to download its JSON this often (minutes). 0 turns it off. */
+  exportReminderMinutes: number;
   /** Ask the agent's chat model to draft the after-action report. */
   aiDraft: boolean;
   /**

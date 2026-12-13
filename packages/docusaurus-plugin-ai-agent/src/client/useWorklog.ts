@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { requestPersistentStorage } from './durability.js';
 import { useAiConfig } from './config.js';
 import { useCurrentPage } from './hooks.js';
 import { normalizePath } from './data.js';
@@ -137,6 +138,7 @@ export function useWorklog(): WorklogApi {
         workItemId,
       );
       put(run);
+      void requestPersistentStorage(); // A4
       select(procedure.url, run.id);
       return run;
     },

@@ -96,7 +96,7 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 | ✅ A1 | **Redact secrets at every point where text leaves the browser.** One `maskSecrets()` runs before the LLM call, the report and print, the ADO export, email drafts and chat send. Widen the patterns to cover JWT, `sk-`, `ghp_`, Azure SAS `sig=`, connection strings, `Authorization:`, `-p<pass>` and PEM. The incident output field (`Detail.tsx:117`) and the chat composer warn the same way the annotator does. | A test corpus finds no secret in any outbound payload or file.                                                                                         | M      |
 | ✅ A2 | **Key controls (D3).** Add **Clear all AI data**: it wipes every `ai-agent:*` key, offers an export first, and asks to confirm. Re-validate the key on load and on focus. The endpoint must be `https`, except localhost. The key stays in `localStorage` with no expiry.                                                                                                                                             | After clearing, no `ai-agent:*` keys remain. An `http://` endpoint in the environment file is rejected and shown in diagnostics.                       | S      |
 | ✅ A3 | **Storage schema.** Namespace keys by `baseUrl`. Give every record a `v` (missing means v0). **Quarantine unparseable records instead of deleting them** (`worklog.ts:283`, `chats.ts:200`). Never purge a closed incident or a change-tagged run that changed after its last export.                                                                                                                                 | v0 and future-version fixtures for incident, run and chat load with no key deleted and unknown fields kept. Two sites on one origin do not share data. | M      |
-| A4    | **Durability.** Call `navigator.storage.persist()` on the first incident or run. While a SEV1/2 incident is open, prompt for an export every N minutes. Warn before "clear" when an incident is open.                                                                                                                                                                                                                 | Unit-tested, plus an e2e test for the prompt.                                                                                                          | S      |
+| ✅ A4 | **Durability.** Call `navigator.storage.persist()` on the first incident or run. While a SEV1/2 incident is open, prompt for an export every N minutes. Warn before "clear" when an incident is open.                                                                                                                                                                                                                 | Unit-tested, plus an e2e test for the prompt.                                                                                                          | S      |
 | A5    | **Import and merge.** Import `ai-agent.incident/v1` and work-log JSON on another browser, merging by entry ID.                                                                                                                                                                                                                                                                                                        | Re-import is a no-op. Conflicts on single-value fields are logged as timeline entries. The timeline is identical after a round trip.                   | M      |
 | ✅ A6 | **URL hygiene.** User and model `href`s allow `http(s)` only (CloseOut review link, Markdown). The iframe `src` must be a same-site path. External links in agent answers show the destination host.                                                                                                                                                                                                                  | Unit tests for `javascript:`, `data:` and `//evil` URLs.                                                                                               | S      |
 | A7    | **A CSP that is tested.** Replace the `SECURITY.md:11` example with a policy that works: `frame-ancestors 'self'`, a hash for the color-mode script, `worker-src 'self'`, and `connect-src 'self' <proxy>`.                                                                                                                                                                                                           | e2e runs with that CSP enforced, and no violations appear in the console.                                                                              | S      |
@@ -143,6 +143,13 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 - Imports: `sanitizeIncidentUrls` (in `parseIncidentExport`) drops unsafe entry and action links, pinned pages off this site, and a non-http review link. Rendering checks again.
 - The mock LLM gains a `[links test]` mode for e2e.
 - Tests: `test/urls.test.ts` (17 unsafe and 7 safe forms, import sanitizing, close gate); `e2e/urls.spec.ts` (model links, a tampered real export imported in a second browser, the review-link error); a11y for the error and the host label.
+
+**A4 status (2026-12-13): done.**
+
+- `src/client/durability.ts`: `requestPersistentStorage()` asks `navigator.storage.persist()` once per page load, when an incident is declared or a run is started. `/about` shows whether the browser keeps the storage, may clear it, or can't say.
+- The export reminder: while a **SEV1/SEV2** incident is open, a fixed card (`ExportReminder`, mounted by `IncidentWatcher`, hidden in print and in the Procedures frame) asks for **Download JSON now** every `incident.exportReminderMinutes` (new option, default **30**, `0` turns it off), counted from the declaration, the last download or the last "Remind me in N minutes". The report's Download JSON counts as a download. The times are kept in `ai-agent:incidentExportedAt:<id>` and `…ReminderSnoozedAt:<id>`, not in the incident record, so the schema is unchanged.
+- The warning before clearing with an open incident came with A2.
+- Tests: `test/durability.test.ts`; `e2e/durability.spec.ts` (SEV1 with Playwright's clock: due, download, snooze, on another page; SEV3 never reminded); a11y for the card.
 
 **A3 status (2026-12-13): done.**
 
@@ -300,22 +307,23 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 
 **Done** (all pushed to `main`; CI, Security, CodeQL and Scorecard are green on each):
 
-| Item          | Commit    | Notes                                                                                                                                                    |
-| ------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 0       | `4a39505` | See "Phase 0 status" above.                                                                                                                              |
-| Node 26 floor | `f6a9bc5` | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                 |
-| A3            | `ac9c50f` | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status". |
-| A5            | `c91cbdb` | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                  |
-| B1/B2         | `9c10659` | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".             |
-| A1            | `d7efbeb` | `src/client/redact.ts`, `src/client/outbound.ts`; every outbound path masked; `SecretWarning`. See "A1 status".                                          |
-| A2            | `a9c7e47` | Clear all AI data and backup on `/about`, key re-check on load/focus. See "A2 status".                                                                   |
-| A8            | `5676c26` | Strike/restore history on timeline entries (`INCIDENT_VERSION` 2); merges carry it. See "A8 status".                                                     |
-| A6            | `99c645c` | `src/client/urls.ts`, `SafeLink`; model, stored and imported links made safe. See "A6 status".                                                           |
+| Item          | Commit        | Notes                                                                                                                                                    |
+| ------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 0       | `4a39505`     | See "Phase 0 status" above.                                                                                                                              |
+| Node 26 floor | `f6a9bc5`     | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                 |
+| A3            | `ac9c50f`     | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status". |
+| A5            | `c91cbdb`     | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                  |
+| B1/B2         | `9c10659`     | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".             |
+| A1            | `d7efbeb`     | `src/client/redact.ts`, `src/client/outbound.ts`; every outbound path masked; `SecretWarning`. See "A1 status".                                          |
+| A2            | `a9c7e47`     | Clear all AI data and backup on `/about`, key re-check on load/focus. See "A2 status".                                                                   |
+| A8            | `5676c26`     | Strike/restore history on timeline entries (`INCIDENT_VERSION` 2); merges carry it. See "A8 status".                                                     |
+| A6            | `99c645c`     | `src/client/urls.ts`, `SafeLink`; model, stored and imported links made safe. See "A6 status".                                                           |
+| A4            | (this commit) | `src/client/durability.ts`: persist() on first record; SEV1/2 export reminder (`incident.exportReminderMinutes`). See "A4 status".                       |
 
 **Next, in order:**
 
 1. **The rest of A:**
-   - A4 (the warn-before-clear part came with A2) and A7. A7's CSP `connect-src` comes from the environment file's `ai.endpoint` host.
+   - A7. A7's CSP `connect-src` comes from the environment file's `ai.endpoint` host.
 2. **B3–B7.** B3 extends `/about` (git SHA, build time, index version, last error, Copy diagnostics). B6 can reuse `scripts/serve-build.mjs`.
 3. **C, E and G** in parallel where it makes sense. G1 reuses `envStore`/`parseEnvFile` patterns and the `_env/` mapping in `serve-build.mjs`. D is now unblocked: the D6 handover reuses A5's import and `e2e/import.spec.ts`.
 4. **F (docs)** alongside, finished before the pilot.

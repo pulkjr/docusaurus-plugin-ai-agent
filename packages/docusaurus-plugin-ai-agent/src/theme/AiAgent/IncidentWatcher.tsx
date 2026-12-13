@@ -7,6 +7,7 @@ import { loggedPage, formatDuration, type Incident } from '../../client/incident
 import { useMilestones } from '../../client/useMilestones.js';
 import { EMBED_ATTR, embedContext, inFrame } from '../../client/embed.js';
 import ProcessAnnotator from './ProcessAnnotator.js';
+import ExportReminder from './ExportReminder.js';
 import {
   badgeTitle,
   firstTime,
@@ -70,6 +71,7 @@ export default function IncidentWatcher(): React.JSX.Element {
   return (
     <>
       <MilestoneAlerts inc={incident.enabled && !framed ? active : undefined} />
+      <ExportReminder inc={incident.enabled && !framed ? active : undefined} />
       <ProcessAnnotator />
     </>
   );

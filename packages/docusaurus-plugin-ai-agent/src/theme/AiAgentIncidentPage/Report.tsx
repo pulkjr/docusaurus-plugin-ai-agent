@@ -34,6 +34,7 @@ import Markdown from '../AiAgent/Markdown.js';
 import { DownloadIcon, CopyIcon } from '../AiAgent/icons.js';
 import { download } from './util.js';
 import { copyText, downloadJson } from '../../client/outbound.js';
+import { markIncidentExported } from '../../client/durability.js';
 import CloseOut from './CloseOut.js';
 import Procedures from './ProceduresUsed.js';
 import styles from './styles.module.css';
@@ -493,12 +494,13 @@ export default function IncidentReport({
           variant="ghost"
           icon={<DownloadIcon />}
           title="The whole record, for archiving or importing elsewhere"
-          onClick={() =>
+          onClick={() => {
             downloadJson(
               reportFileName(inc, 'json'),
               incidentExport(inc, new URL(siteUrl, window.location.origin).href),
-            )
-          }
+            );
+            markIncidentExported(inc.id);
+          }}
         >
           Download JSON
         </Button>

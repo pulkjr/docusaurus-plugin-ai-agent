@@ -176,6 +176,7 @@ export const DEFAULT_OPTIONS: Omit<PluginOptions, 'id'> = {
     route: '/incident',
     retentionDays: 365,
     logPageViews: true,
+    exportReminderMinutes: 30,
     aiDraft: true,
     personas: [],
     milestones: [],
@@ -297,6 +298,11 @@ const schema = Joi.object<PluginOptions>({
       .max(3650)
       .default(DEFAULT_OPTIONS.incident.retentionDays),
     logPageViews: Joi.boolean().default(DEFAULT_OPTIONS.incident.logPageViews),
+    exportReminderMinutes: Joi.number()
+      .integer()
+      .min(0)
+      .max(480)
+      .default(DEFAULT_OPTIONS.incident.exportReminderMinutes),
     aiDraft: Joi.boolean().default(DEFAULT_OPTIONS.incident.aiDraft),
     personas: Joi.array()
       .items(

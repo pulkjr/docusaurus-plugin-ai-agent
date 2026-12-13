@@ -10,6 +10,7 @@ import {
   siteBackup,
   siteOwnedKeys,
 } from '../../client/siteStorage.js';
+import { checkPersistence, type Persistence } from '../../client/durability.js';
 import Button from '../AiAgent/Button.js';
 import styles from './styles.module.css';
 
@@ -34,10 +35,12 @@ export default function SiteData() {
   const [confirming, setConfirming] = useState(false);
   const [backedUp, setBackedUp] = useState(false);
   const [cleared, setCleared] = useState<number | null>(null);
+  const [persist, setPersist] = useState<Persistence>('unknown');
   const open = list.filter((i) => !i.closedAt);
 
   useEffect(() => {
     setCount(countKeys());
+    void checkPersistence().then(setPersist);
     const n = new URLSearchParams(window.location.search).get(CLEARED_PARAM);
     if (n !== null) setCleared(Number(n) || 0);
   }, []);
@@ -79,6 +82,15 @@ export default function SiteData() {
         Incidents, work log runs, chats, notes and your API key are kept only in this browser, for
         this site. {count !== null && <>This site has {count} stored items here. </>}
         Other sites on this server keep their own.
+      </p>
+      <p className={styles.muted} data-testid="persistence">
+        {persist === 'persistent'
+          ? 'The browser keeps this storage even when the disk is low.'
+          : persist === 'best-effort'
+            ? 'The browser may clear this storage when the disk is low. Declaring an incident asks it to keep it; download copies of anything important.'
+            : persist === 'unsupported'
+              ? 'This browser can’t promise to keep this storage. Download copies of anything important.'
+              : null}
       </p>
       <div className={styles.actions}>
         <Button onClick={backup}>Download a backup</Button>

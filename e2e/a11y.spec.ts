@@ -302,5 +302,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByText('(kb.vendor.example)')).toBeVisible();
       await audit(page, info, 'answer-external-link', ['main']);
     });
+
+    test('SEV1 export reminder', async ({ page }, info) => {
+      await page.clock.install({ time: new Date('2026-12-01T09:00:00Z') });
+      await prime(page, '/incident');
+      await page.getByLabel('Title').fill('vCenter down');
+      await page.getByLabel('Severity').selectOption('SEV1');
+      await page.getByRole('button', { name: 'Declare and start the timeline' }).click();
+      await page.clock.fastForward('31:00');
+      await expect(page.getByTestId('export-reminder')).toBeVisible();
+      await audit(page, info, 'export-reminder', ['[data-testid="export-reminder"]']);
+    });
   });
 }
