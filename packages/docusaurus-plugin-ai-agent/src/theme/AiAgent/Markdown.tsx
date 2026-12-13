@@ -20,7 +20,8 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   const code = textOf(children).replace(/\n$/, '');
   return (
     <div className={styles.codeBlock}>
-      <pre>{children}</pre>
+      {/* Scrolls sideways inside its own box, so it must be reachable by keyboard. */}
+      <pre tabIndex={0}>{children}</pre>
       <button
         type="button"
         className={styles.copyButton}
@@ -49,6 +50,12 @@ function isInternal(href: string): boolean {
 
 const components: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  // A wide table scrolls inside its own box (keyboard-focusable), never the page.
+  table: ({ children }) => (
+    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="Table">
+      <table>{children}</table>
+    </div>
+  ),
   a: ({ href: raw, children }) => {
     // Model output is untrusted (A6): http(s), anchors and site paths only.
     const href = safeHref(raw);

@@ -223,6 +223,17 @@ function reply(body) {
       '**[Mock LLM]** See [the vendor KB](https://kb.vendor.example/article/42), ' +
       '[click me](javascript:alert(1)) and [this](data:text/html,hi).';
   }
+  // e2e (plan C2): a long unbroken code line and a wide table, for the narrow-layout checks.
+  if (String(lastUser?.content ?? '').includes('[long code]')) {
+    text =
+      '**[Mock LLM]** Long output:\n\n```\n' +
+      'kubectl get pods --namespace=production --selector=app=storage-controller --output=jsonpath={.items[*].metadata.name}'.repeat(
+        2,
+      ) +
+      '\n```\n\nhttps://example.com/' +
+      'a-very-long-path-segment-'.repeat(8) +
+      '\n\n| Column one | Column two | Column three | Column four | Column five |\n| --- | --- | --- | --- | --- |\n| alpha-alpha-alpha | beta-beta-beta | gamma-gamma-gamma | delta-delta-delta | epsilon-epsilon |';
+  }
   return textChunks(text);
 }
 

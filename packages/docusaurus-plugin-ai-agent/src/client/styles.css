@@ -74,6 +74,19 @@
   padding-right: 0.5rem;
 }
 
+/* Narrow bar (Docusaurus collapses the navbar below 997px and pins the search
+   container to the right edge): keep it in the flow so it shrinks between the
+   brand and the SEV pill instead of lying over them. */
+@media (max-width: 996px) {
+  .navbar__items:has(.ai-agent-search) {
+    flex-basis: 0;
+  }
+  .navbar__items > div:has(> .ai-agent-search) {
+    position: static;
+    flex-basis: 0;
+  }
+}
+
 /* A docs page shown in the incident page's Procedures tab: the page only. */
 html[data-ai-agent-embed] .navbar,
 html[data-ai-agent-embed] .footer,

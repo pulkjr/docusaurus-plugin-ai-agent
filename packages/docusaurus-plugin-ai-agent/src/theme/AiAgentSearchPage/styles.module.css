@@ -4,11 +4,13 @@
 .form {
   display: flex;
   gap: 0.75rem;
+  flex-wrap: wrap;
   align-items: center;
   margin-bottom: 1rem;
 }
 .input {
-  flex: 1;
+  flex: 1 1 12rem;
+  min-width: 0;
   font: inherit;
   height: var(--ai-agent-control-height-lg);
   font-size: var(--ai-agent-font-md);

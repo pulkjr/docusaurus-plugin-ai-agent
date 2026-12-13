@@ -7,6 +7,7 @@ import ChatView from './ChatView.js';
 import ChatSwitcher from './ChatSwitcher.js';
 import WorkTracker from './WorkTracker.js';
 import IncidentClock from './IncidentClock.js';
+import MobileMenuItems from './MobileMenuItems.js';
 import { IconButton } from './Button.js';
 import { AgentIcon, CloseIcon, ExpandIcon, HelpIcon, KeyIcon, PlusIcon } from './icons.js';
 import styles from './styles.module.css';
@@ -17,7 +18,7 @@ import styles from './styles.module.css';
  */
 export default function AiAgentNavbarItem({ mobile }: { mobile?: boolean; position?: string }) {
   const { worklog } = useAiConfig();
-  if (mobile) return null;
+  if (mobile) return <MobileMenuItems />;
   return (
     <>
       <IncidentClock />
@@ -69,7 +70,7 @@ function AgentItem() {
   if (!config.aiEnabled) return null;
 
   return (
-    <div className={`navbar__item ${styles.navItem}`} ref={wrapRef}>
+    <div className={`navbar__item ${styles.navItem} ${styles.narrowHost}`} ref={wrapRef}>
       <button
         type="button"
         className={styles.agentButton}

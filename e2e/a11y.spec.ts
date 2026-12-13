@@ -463,4 +463,66 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'export-reminder', ['[data-testid="export-reminder"]']);
     });
   });
+
+  // Narrow layouts (plan C2): only the states that change below 997px.
+  test.describe(`a11y at 360px (${colorScheme})`, { tag: '@a11y' }, () => {
+    test.use({ colorScheme, reducedMotion: 'reduce', viewport: { width: 360, height: 800 } });
+
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => localStorage.removeItem('theme'));
+    });
+
+    async function openMenu(page: Page) {
+      await page.getByRole('button', { name: 'Toggle navigation bar' }).click();
+      const menu = page.locator('.navbar-sidebar');
+      await expect(menu).toBeVisible();
+      const back = menu.getByRole('button', { name: /Back to main menu/ });
+      if (await back.isVisible()) await back.click();
+      return menu;
+    }
+
+    test('mobile menu with the AI entries', async ({ page }, info) => {
+      await prime(page, STEP, { key: true });
+      const menu = await openMenu(page);
+      await expect(menu.getByRole('button', { name: 'Ask the agent' })).toBeVisible();
+      await audit(page, info, 'narrow-menu', ['.navbar-sidebar']);
+    });
+
+    test('agent panel with an answer, long code and a wide table', async ({ page }, info) => {
+      await prime(page, STEP, { key: true });
+      const menu = await openMenu(page);
+      await menu.getByRole('button', { name: 'Ask the agent' }).click();
+      const box = page.getByLabel('Message the docs agent');
+      await box.fill('show me [long code]');
+      await box.press('Enter');
+      await expect(page.getByText('Long output').first()).toBeVisible();
+      await audit(page, info, 'narrow-panel', ['[role="dialog"][aria-label="Docs agent"]']);
+    });
+
+    test('active incident: the SEV pill in the bar, its panel and the menu entry', async ({
+      page,
+    }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'Storage latency');
+      await page.goto(STEP);
+      const pill = page.getByRole('button', { name: /^Incident SEV2/ });
+      await expect(pill).toBeVisible();
+      await audit(page, info, 'narrow-incident-bar', [NAVBAR], NAVBAR_HOST);
+      await pill.click();
+      await expect(page.getByRole('dialog', { name: /milestones/ })).toBeVisible();
+      await audit(page, info, 'narrow-incident-panel', [NAVBAR], NAVBAR_HOST);
+      await page.keyboard.press('Escape');
+      const menu = await openMenu(page);
+      await expect(menu.getByRole('button', { name: /^Incident SEV2 · / })).toBeVisible();
+      await audit(page, info, 'narrow-incident-menu', ['.navbar-sidebar']);
+    });
+
+    test('work tracker panel', async ({ page }, info) => {
+      await prime(page, STEP);
+      const menu = await openMenu(page);
+      await menu.getByRole('button', { name: 'Work tracker' }).click();
+      await expect(page.getByRole('dialog', { name: /Steps of|Tracked work/ })).toBeVisible();
+      await audit(page, info, 'narrow-tracker', [NAVBAR], NAVBAR_HOST);
+    });
+  });
 }

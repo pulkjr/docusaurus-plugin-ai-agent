@@ -22,6 +22,7 @@
 /* Borderless, vCenter-style */
 .input {
   flex: 1;
+  min-width: 0;
   width: 100%;
   height: 100%;
   border: none;
@@ -129,5 +130,11 @@
 @media (max-width: 996px) {
   .input {
     padding-right: 0.5rem;
+  }
+}
+@media (max-width: 576px) {
+  /* Room for the SEV pill beside the brand: the field shrinks to its icon. */
+  .wrap {
+    min-width: 2.5rem;
   }
 }

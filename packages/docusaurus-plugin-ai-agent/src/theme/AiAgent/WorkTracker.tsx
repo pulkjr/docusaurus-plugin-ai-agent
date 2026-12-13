@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from '@docusaurus/Link';
 import { useHistory } from '@docusaurus/router';
 import { useAiConfig } from '../../client/config.js';
+import { OPEN_TRACKER_EVENT } from '../../client/navEvents.js';
 import { useProcedureRun } from '../../client/useWorklog.js';
 import { relativeTime } from '../../client/chats.js';
 import { doneCount, isComplete, nextStep, resumeUrl, type Run } from '../../client/worklog.js';
@@ -64,6 +65,12 @@ export default function WorkTracker() {
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(OPEN_TRACKER_EVENT, show);
+    return () => window.removeEventListener(OPEN_TRACKER_EVENT, show);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     const onDown = (e: MouseEvent) => {
@@ -94,7 +101,7 @@ export default function WorkTracker() {
       : 'Tracked work';
 
   return (
-    <div className={`navbar__item ${styles.navItem} ${styles.trackItem}`} ref={wrapRef}>
+    <div className={`navbar__item ${styles.navItem} ${styles.narrowHost}`} ref={wrapRef}>
       <button
         type="button"
         className={styles.trackButton}

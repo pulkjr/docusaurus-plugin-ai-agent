@@ -267,6 +267,7 @@ textarea.input {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--ai-agent-space-1);
   margin: var(--ai-agent-space-4) 0 0;
   border-bottom: 1px solid var(--ai-agent-border);
@@ -938,4 +939,18 @@ textarea.input {
 }
 .pageHead > .toolbar {
   margin-top: var(--ai-agent-space-3);
+}
+
+/* Narrow screens: dense tables wrap their cells instead of scrolling the page. */
+@media (max-width: 576px) {
+  .actions td:nth-child(2) {
+    min-width: 0;
+  }
+  .msNum {
+    white-space: normal;
+  }
+  .actions {
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
 }

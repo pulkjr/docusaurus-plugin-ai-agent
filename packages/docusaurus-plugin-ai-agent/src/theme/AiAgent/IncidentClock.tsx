@@ -68,7 +68,7 @@ export default function IncidentClock() {
       : '';
 
   return (
-    <div className={`navbar__item ${styles.navItem}`} ref={wrapRef}>
+    <div className={`navbar__item ${styles.navItem} ${styles.pillHost}`} ref={wrapRef}>
       <button
         type="button"
         className={styles.incidentPill}
