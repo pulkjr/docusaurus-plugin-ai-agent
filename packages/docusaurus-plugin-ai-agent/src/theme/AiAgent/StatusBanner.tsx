@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAgent } from '../../client/agentStore.js';
 import { useAiConfig } from '../../client/config.js';
+import { API_ERROR_HEADLINE } from '../../client/llm/errors.js';
 import Button from './Button.js';
 import styles from './styles.module.css';
 
@@ -48,10 +49,15 @@ export default function StatusBanner() {
         </>
       );
       break;
+    case 'network':
+    case 'index':
+      // These messages already say what to check.
+      body = <>{lastError.message}</>;
+      break;
     default:
       body = (
         <>
-          <strong>Request failed.</strong> {lastError.message}
+          <strong>{API_ERROR_HEADLINE[lastError.kind]}</strong> {lastError.message}
         </>
       );
   }

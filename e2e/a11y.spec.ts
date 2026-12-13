@@ -281,6 +281,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'about-diagnostics-copied', ['main']);
     });
 
+    test('chat: the docs index failed to load', async ({ page }, info) => {
+      await page.route('**/ai-agent/index.json', (r) => r.fulfill({ status: 404, body: 'nope' }));
+      await prime(page, '/chat', { key: true });
+      const box = page.getByLabel('Message the docs agent');
+      await box.fill('what is N+1');
+      await box.press('Enter');
+      await expect(page.getByRole('alert')).toContainText('docs search index');
+      await audit(page, info, 'index-load-error', ['main']);
+    });
+
     test('about page: clear all AI data, confirm with an open incident', async ({ page }, info) => {
       await prime(page, '/incident');
       await declare(page, 'Storage latency');

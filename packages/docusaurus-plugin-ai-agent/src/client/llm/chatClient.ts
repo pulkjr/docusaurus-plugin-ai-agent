@@ -166,7 +166,11 @@ export async function streamChat(args: StreamChatArgs): Promise<AssistantTurn> {
     } catch {
       return false;
     }
-    if (chunk.error) throw new ApiError('server', chunk.error.message ?? 'Stream error');
+    if (chunk.error)
+      throw new ApiError(
+        'stream',
+        maskSecrets(chunk.error.message ?? 'The provider reported an error mid-reply.'),
+      );
     const choice = chunk.choices?.[0];
     if (!choice) return false;
     if (choice.delta?.content) {

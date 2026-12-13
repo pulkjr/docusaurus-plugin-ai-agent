@@ -1,7 +1,31 @@
 import type { KeyLockedMatcher } from '../../shared/types.js';
+import { IndexLoadError } from '../indexErrors.js';
+import { maskSecrets } from '../redact.js';
 
 export type ApiErrorKind =
-  'keyLocked' | 'invalidKey' | 'rateLimited' | 'badRequest' | 'server' | 'network' | 'aborted';
+  | 'keyLocked'
+  | 'invalidKey'
+  | 'rateLimited'
+  | 'badRequest'
+  | 'server'
+  | 'network'
+  | 'stream'
+  | 'aborted'
+  /** The docs search index failed to load; not an LLM problem. */
+  | 'index';
+
+/** One short, distinct headline per kind, shown before the detail. */
+export const API_ERROR_HEADLINE: Record<ApiErrorKind, string> = {
+  keyLocked: 'Your API key is locked.',
+  invalidKey: 'The API key was rejected.',
+  rateLimited: 'Rate limited.',
+  badRequest: 'The LLM rejected the request.',
+  server: 'The LLM service had an error.',
+  network: 'Could not reach the LLM endpoint.',
+  stream: 'The reply was cut off.',
+  aborted: 'Stopped.',
+  index: 'The docs search index did not load.',
+};
 
 export class ApiError extends Error {
   constructor(
@@ -41,7 +65,7 @@ export function classifyHttpError(
   body: string,
   matcher: KeyLockedMatcher,
 ): ApiError {
-  const msg = errorMessageFromBody(body).slice(0, 500) || `HTTP ${status}`;
+  const msg = maskSecrets(errorMessageFromBody(body).slice(0, 500)) || `HTTP ${status}`;
   let locked: boolean;
   try {
     locked =
@@ -62,9 +86,10 @@ export function toApiError(err: unknown): ApiError {
   if (err instanceof DOMException && err.name === 'AbortError') {
     return new ApiError('aborted', 'Request cancelled');
   }
+  if (err instanceof IndexLoadError) return new ApiError('index', err.message, err.status);
   const msg = err instanceof Error ? err.message : String(err);
   return new ApiError(
     'network',
-    `Could not reach the LLM endpoint (${msg}). Check your network/VPN, and that the endpoint allows CORS from this site.`,
+    `Could not reach the LLM endpoint (${maskSecrets(msg)}). Check your network/VPN, and that the endpoint allows CORS from this site.`,
   );
 }

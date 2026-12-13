@@ -57,3 +57,26 @@ test('about: build facts, last error, and a copy without the API key', async ({ 
   expect(text).not.toContain('opaqueProxyTok3nE2E');
   expect(await page.content()).not.toContain('opaqueProxyTok3nE2E');
 });
+
+test('an index that fails to load says so, and does not blame the LLM endpoint', async ({
+  page,
+}) => {
+  await page.addInitScript((key) => {
+    localStorage.setItem('ai-agent@/:onboardingDismissed', '1');
+    localStorage.setItem('ai-agent@/:actor', 'Ana');
+    localStorage.setItem('ai-agent@/:apiKey', key);
+  }, KEY);
+  await page.route('**/ai-agent/index.json', (r) => r.fulfill({ status: 404, body: 'nope' }));
+
+  await page.goto('/chat');
+  const box = page.getByLabel('Message the docs agent');
+  await box.fill('what is N+1');
+  await box.press('Enter');
+  const banner = page.getByRole('alert');
+  await expect(banner).toContainText('docs search index');
+  await expect(banner).toContainText('HTTP 404');
+  await expect(banner).not.toContainText(/CORS|LLM|endpoint/);
+
+  await page.goto('/about');
+  await expect(page.getByTestId('diag-error')).toContainText('index/index-missing');
+});

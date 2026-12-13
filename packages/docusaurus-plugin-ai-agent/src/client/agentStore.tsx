@@ -40,6 +40,7 @@ import { runAgent } from './llm/agentLoop.js';
 import { buildSystemPrompt, type PromptContext } from './llm/prompts.js';
 import { createToolImpls, TOOL_DEFINITIONS } from './llm/tools.js';
 import { toApiError, type ApiError } from './llm/errors.js';
+import { IndexLoadError } from './indexErrors.js';
 import { checkKey } from './llm/chatClient.js';
 import type { ChatMessage } from './llm/types.js';
 import { renderSkill } from './skills/render.js';
@@ -469,14 +470,17 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           );
         }
       } catch (err) {
-        const apiErr = toApiError(err);
+        // An index failure is not the LLM's fault: it keeps its own message and is
+        // already recorded as source 'index' by loadDocsData.
+        const isIndex = err instanceof IndexLoadError;
+        const apiErr = toApiError(err); // maps IndexLoadError to kind 'index'
         updateMessage(chatId, assistantId, (m) => ({
           ...m,
           pending: false,
           error: { kind: apiErr.kind, message: apiErr.message },
         }));
         if (apiErr.kind !== 'aborted') {
-          recordError('agent', apiErr);
+          if (!isIndex) recordError('agent', apiErr);
           setError(chatId, apiErr);
         }
       } finally {

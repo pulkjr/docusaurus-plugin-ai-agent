@@ -1,4 +1,5 @@
 import { recordError, setIndexVersion } from './diagnostics.js';
+import { indexInvalidError, indexMissingError, indexNetworkError } from './indexErrors.js';
 import type { ChunksFile, DocChunk, DocPage, IndexPointer, Manifest } from '../shared/types.js';
 
 export interface DocsData {
@@ -11,11 +12,41 @@ export interface DocsData {
 
 const cache = new Map<string, Promise<DocsData>>();
 
-async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`Failed to load ${url}: HTTP ${res.status}`);
-  return (await res.json()) as T;
+async function getJson<T>(
+  url: string,
+  ok: (v: unknown) => boolean,
+  init?: RequestInit,
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    throw indexNetworkError(url, err);
+  }
+  if (!res.ok) throw indexMissingError(url, res.status);
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (err) {
+    throw indexNetworkError(url, err);
+  }
+  // A server with a catch-all rewrite answers a missing file with the site's HTML.
+  if (/^\s*</.test(text)) throw indexMissingError(url);
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    throw indexInvalidError(url, `not valid JSON: ${(err as Error).message}`);
+  }
+  if (!ok(json)) throw indexInvalidError(url, 'unexpected contents');
+  return json as T;
 }
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
+const isPointer = (v: unknown) =>
+  isObj(v) && typeof v.manifest === 'string' && typeof v.chunks === 'string';
+const isManifest = (v: unknown) => isObj(v) && Array.isArray(v.pages);
+const isChunks = (v: unknown) => isObj(v) && Array.isArray(v.chunks);
 
 export function normalizePath(url: string): string {
   let p = url;
@@ -53,17 +84,19 @@ export function loadDocsData(dataPath: string): Promise<DocsData> {
   if (!p) {
     p = (async () => {
       // The pointer is tiny and must always be fresh; hashed files are immutable.
-      const pointer = await getJson<IndexPointer>(`${dataPath}index.json`, { cache: 'no-cache' });
+      const pointer = await getJson<IndexPointer>(`${dataPath}index.json`, isPointer, {
+        cache: 'no-cache',
+      });
       setIndexVersion(pointer.version);
       const [manifest, chunks] = await Promise.all([
-        getJson<Manifest>(dataPath + pointer.manifest),
-        getJson<ChunksFile>(dataPath + pointer.chunks),
+        getJson<Manifest>(dataPath + pointer.manifest, isManifest),
+        getJson<ChunksFile>(dataPath + pointer.chunks, isChunks),
       ]);
       return buildDocsData(manifest, chunks);
     })();
     p.catch((err: unknown) => {
       cache.delete(dataPath);
-      recordError('index', err, 'load');
+      recordError('index', err);
     });
     cache.set(dataPath, p);
   }
