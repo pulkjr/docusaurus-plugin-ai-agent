@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import SafeLink from '../AiAgent/SafeLink.js';
 import { useDocsData } from '../../client/hooks.js';
+import { revisionOf } from '../../client/revision.js';
 import { findPage } from '../../client/data.js';
 import { incidents } from '../../client/useIncidents.js';
 import { addAction, utcTime, type Incident } from '../../client/incident.js';
@@ -41,7 +42,8 @@ export function ProcedureNotes({
   const { data } = useDocsData();
   const [emailing, setEmailing] = useState(false);
   const closed = Boolean(inc.closedAt);
-  const owners = data ? findPage(data, url)?.owners : undefined;
+  const procedurePage = data ? findPage(data, url) : undefined;
+  const owners = procedurePage?.owners;
   const shown = notes.filter((n) => showOutputs || n.kind !== 'output');
   const improvements = notes.filter((n) => n.kind === 'improvement');
   const outputs = notes.filter((n) => n.kind === 'output').length;
@@ -101,6 +103,7 @@ export function ProcedureNotes({
             procedureTitle={title}
             procedureUrl={url}
             owners={owners}
+            revision={revisionOf(procedurePage)}
             notes={improvements}
             context={`During incident ${inc.ref} (${inc.title})`}
             onClose={() => setEmailing(false)}

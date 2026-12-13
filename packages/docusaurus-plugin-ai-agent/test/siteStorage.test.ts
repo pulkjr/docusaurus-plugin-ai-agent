@@ -180,10 +180,11 @@ describe('record versions', () => {
   ];
 
   for (const { kind, prefix, current, open } of kinds) {
-    // Each kind's oldest (v0) and a future version; incidents also their v1 (before strike history).
+    // Each kind's oldest (v0) and a future version; incidents also their v1 (before strike history) and v2 (before cited pages and note revisions), runs their v1 (before note revisions).
     const files = [
       `${kind}.v0.json`,
-      ...(kind === 'incident' ? ['incident.v1.json'] : []),
+      ...(kind === 'incident' ? ['incident.v1.json', 'incident.v2.json'] : []),
+      ...(kind === 'run' ? ['run.v1.json'] : []),
       `${kind}.v99.json`,
     ];
     for (const file of files) {

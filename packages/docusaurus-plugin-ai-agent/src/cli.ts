@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
  * `npx docusaurus-plugin-ai-agent validate-env <file...>`: checks environment
- * files (`ai-agent.env/v1`) before they are put on a server. Exit code 1 if any
- * file is invalid.
+ * files (`ai-agent.env/v1`) and services files (`ai-agent.services/v1`, told apart
+ * by their `schema` field) before they are put on a server. Exit code 1 if any
+ * file has a problem, including a single skipped item in a services file.
  */
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { aiOffReason, ENV_SCHEMA, parseEnvFile, type EnvFile } from './shared/envFile.js';
+import { parseServicesFile, SERVICES_SCHEMA } from './shared/servicesFile.js';
 
 const VERSION = (
   JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
@@ -43,6 +45,12 @@ export function validateEnvFileText(text: string): { ok: boolean; lines: string[
   } catch (err) {
     return { ok: false, lines: [`not valid JSON: ${(err as Error).message}`] };
   }
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    (raw as { schema?: unknown }).schema === SERVICES_SCHEMA
+  )
+    return validateServicesFile(raw);
   const res = parseEnvFile(raw);
   const warnings = secretLookingFields(raw).map(
     (p) => `warning: ${p} looks like a secret. Anyone who can open the site can read this file.`,
@@ -51,10 +59,27 @@ export function validateEnvFileText(text: string): { ok: boolean; lines: string[
   return { ok: true, lines: [summary(res.env), ...warnings] };
 }
 
+function validateServicesFile(raw: unknown): { ok: boolean; lines: string[] } {
+  const res = parseServicesFile(raw);
+  const warnings = secretLookingFields(raw).map(
+    (p) => `warning: ${p} looks like a secret. Anyone who can open the site can read this file.`,
+  );
+  if (!res.ok || !res.file) return { ok: false, lines: [...res.problems, ...warnings] };
+  const count = res.file.groups.reduce((n, g) => n + g.items.length, 0);
+  const pinned = res.file.groups.reduce((n, g) => n + g.items.filter((i) => i.pinned).length, 0);
+  const summary = `${count} service${count === 1 ? '' : 's'} in ${res.file.groups.length} group${res.file.groups.length === 1 ? '' : 's'}, ${pinned} pinned`;
+  // The site would still show the valid items, but the file should be fixed before it is deployed.
+  return {
+    ok: res.problems.length === 0,
+    lines: [summary, ...res.problems.map((p) => `problem: ${p}`), ...warnings],
+  };
+}
+
 function usage(): never {
   console.error(
     `Usage: docusaurus-plugin-ai-agent validate-env <file...>\n\n` +
-      `Checks ${ENV_SCHEMA} environment files. Plugin version ${VERSION}.`,
+      `Checks ${ENV_SCHEMA} environment files and ${SERVICES_SCHEMA} services files\n` +
+      `(told apart by their "schema" field). Exits 1 on any problem. Plugin version ${VERSION}.`,
   );
   process.exit(2);
 }

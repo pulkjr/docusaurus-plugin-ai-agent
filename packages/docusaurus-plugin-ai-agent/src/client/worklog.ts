@@ -19,7 +19,7 @@ import type { RunNote } from './annotations.js';
 import { readRecord, stamp, type Versioned } from './siteStorage.js';
 
 /** Stored schema version of a run. Bump it, and add a fixture, when a field is added. */
-export const RUN_VERSION = 1;
+export const RUN_VERSION = 2;
 
 export interface Run extends Versioned {
   id: string;

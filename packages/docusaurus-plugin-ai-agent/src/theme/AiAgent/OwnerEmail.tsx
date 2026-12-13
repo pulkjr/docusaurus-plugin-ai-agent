@@ -16,6 +16,7 @@ import {
   mailtoHref,
   parseEmailDraft,
 } from '../../client/ownerEmail.js';
+import type { DocRevision } from '../../shared/types.js';
 import Button, { buttonClass } from './Button.js';
 import styles from './annotator.module.css';
 
@@ -50,6 +51,7 @@ export default function OwnerEmail({
   procedureTitle,
   procedureUrl,
   owners,
+  revision,
   notes,
   context,
   onClose,
@@ -57,6 +59,7 @@ export default function OwnerEmail({
   procedureTitle: string;
   procedureUrl: string;
   owners?: string[];
+  revision?: DocRevision;
   notes: PageNote[];
   context: string;
   onClose: () => void;
@@ -72,6 +75,7 @@ export default function OwnerEmail({
       typeof window === 'undefined'
         ? procedureUrl
         : absoluteUrl(procedureUrl, window.location.origin),
+    revision,
     notes,
     context,
     sender,

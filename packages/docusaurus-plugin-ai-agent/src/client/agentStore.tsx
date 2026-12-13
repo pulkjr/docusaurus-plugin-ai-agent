@@ -51,7 +51,8 @@ import { incidentContext } from './incidentReport.js';
 import { MAX_AGENT_ANSWER, setFields } from './incident.js';
 import { AGENT_TOOL_NAMES, type Skill } from '../shared/types.js';
 import { onSiteStorage } from './siteStorage.js';
-import { recordError } from './diagnostics.js';
+import { getIndexVersion, recordError } from './diagnostics.js';
+import { citedUrls } from './citations.js';
 import {
   enqueue,
   remove,
@@ -499,6 +500,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         });
         let sawTool = false;
         let answer = '';
+        const toolCalls: { name: string; args: Record<string, unknown> }[] = [];
         const added = await runAgent({
           conn: {
             endpoint: config.endpoint,
@@ -526,6 +528,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
               sawTool = false;
             } else if (e.type === 'tool_start') {
               sawTool = true;
+              toolCalls.push({ name: e.name, args: e.args });
               updateMessage(chatId, assistantId, (m) => ({
                 ...m,
                 tools: [
@@ -554,6 +557,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         resetHits(chatId);
         // Keep the exchange in the incident record: the chat itself is trimmed and expires.
         if (linked) {
+          const cited = citedUrls(data, answer, toolCalls);
+          const indexVersion = getIndexVersion();
           incidents.update(linked.id, (i) =>
             i.closedAt
               ? i
@@ -578,6 +583,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
                                 : answer,
                           }
                         : {}),
+                      ...(cited.length ? { citedUrls: cited } : {}),
+                      ...(indexVersion ? { indexVersion } : {}),
                     },
                   ],
                 },

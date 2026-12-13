@@ -140,7 +140,16 @@ export default function Composer({ autoFocus = false }: { autoFocus?: boolean })
           setHint('Open a docs page first; /pin adds the page you are on.');
           return;
         }
-        incidents.pin({ url: page.url, title: page.title, kind: pageKind(page) }, open.id);
+        incidents.pin(
+          {
+            url: page.url,
+            title: page.title,
+            kind: pageKind(page),
+            commit: page.commit,
+            lastUpdatedAt: page.lastUpdatedAt,
+          },
+          open.id,
+        );
         setHint(`“${page.title}” added to ${open.ref}'s Procedures tab.`);
         setText('');
         return;

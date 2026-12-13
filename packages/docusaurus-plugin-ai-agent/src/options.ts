@@ -8,6 +8,7 @@ import type {
 } from './shared/types.js';
 import { AGENT_TOOL_NAMES, BUILTIN_MILESTONE_IDS, BUILTIN_PERSONA_IDS } from './shared/types.js';
 import { DEFAULT_ENV_FILE } from './shared/envFile.js';
+import { DEFAULT_SERVICES_FILE } from './shared/servicesFile.js';
 
 export interface BoostRule {
   frontMatterKey: string;
@@ -23,6 +24,18 @@ export interface PluginOptions {
    * endpoint and everything else that differs per environment (plan D6).
    */
   envFile: string;
+  /**
+   * Where the services file (`ai-agent.services/v1`, the environment's vCenters, service
+   * manager and other tools) is fetched from at runtime: relative to baseUrl, or an
+   * absolute path on the same server. Works with AI on or off.
+   */
+  servicesFile: string;
+  /**
+   * Who owns docs that name no owner: an email or alias (or several, comma separated).
+   * An owner resolves from the doc's front matter, then its procedure, then this. Improvement
+   * notes are emailed to it, so set it. A missing owner is reported in the build, never an error.
+   */
+  docsOwner?: string;
   /** Route of the About page: environment status and why AI is off. */
   aboutRoute: string;
   /**
@@ -131,6 +144,7 @@ export type Options = Partial<
 
 export const DEFAULT_OPTIONS: Omit<PluginOptions, 'id'> = {
   envFile: DEFAULT_ENV_FILE,
+  servicesFile: DEFAULT_SERVICES_FILE,
   aboutRoute: '/about',
   apiKeyCheckPath: '/models',
   onboarding: 'on-demand',
@@ -211,11 +225,18 @@ const schema = Joi.object<PluginOptions>({
       'same-server path to a .json file',
     )
     .default(DEFAULT_OPTIONS.envFile),
+  servicesFile: Joi.string()
+    .pattern(
+      /^(?![a-z][a-z0-9+.-]*:)(?![/\\]{2})[^?#\s]+\.json$/i,
+      'same-server path to a .json file',
+    )
+    .default(DEFAULT_OPTIONS.servicesFile),
   aboutRoute: route.default(DEFAULT_OPTIONS.aboutRoute),
   endpoint: Joi.string().uri({ scheme: ['http', 'https'] }),
   chatModel: Joi.string().when('endpoint', { is: Joi.exist(), then: Joi.required() }),
   embeddingModel: Joi.string(),
   apiKeyHelpUrl: Joi.string(),
+  docsOwner: Joi.string().trim().allow(''),
   apiKeyUnlockUrl: Joi.string(),
   apiKeyCheckPath: Joi.string()
     .pattern(/^\/[^\s?#]*$/)

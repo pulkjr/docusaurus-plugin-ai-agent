@@ -1,0 +1,44 @@
+{
+  "schema": "ai-agent.services/v1",
+  "title": "E2E environment tools",
+  "groups": [
+    {
+      "id": "virtualization",
+      "name": "Virtualization",
+      "items": [
+        {
+          "id": "vcenter-e2e-01",
+          "name": "vCenter E2E-01",
+          "url": "https://vcenter-e2e-01.corp.example/ui/",
+          "description": "Pinned test vCenter",
+          "icon": "cluster",
+          "tags": ["vmware"],
+          "pinned": true
+        },
+        {
+          "id": "vcenter-e2e-02",
+          "name": "vCenter E2E-02 (custom icon)",
+          "url": "https://vcenter-e2e-02.corp.example/ui/",
+          "icon": "_env/icons/x.svg"
+        }
+      ]
+    },
+    {
+      "id": "itsm",
+      "name": "Service management",
+      "items": [
+        {
+          "id": "service-manager",
+          "name": "Service Manager",
+          "url": "https://itsm.corp.example/",
+          "icon": "ticket"
+        },
+        {
+          "id": "broken-tool",
+          "name": "Broken tool (deliberately bad)",
+          "url": "javascript:alert(1)"
+        }
+      ]
+    }
+  ]
+}

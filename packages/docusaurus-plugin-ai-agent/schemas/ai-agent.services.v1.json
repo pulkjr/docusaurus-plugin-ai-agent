@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/pulkjr/docusaurus-plugin-ai-agent/schemas/ai-agent.services.v1.json",
+  "title": "docusaurus-plugin-ai-agent services file (ai-agent.services/v1)",
+  "description": "The tools of one environment (vCenters, service manager, monitoring, backup), served at <baseUrl>_env/ai-agent.services.json from outside the deployed site. Anyone who can open the site can read this file: never put secrets in it. Unknown fields are ignored. The plugin is more tolerant than this schema: it skips an invalid item and shows the rest, while this schema rejects the whole file. It also rejects duplicate ids and secret-looking query parameters, which a schema cannot express.",
+  "type": "object",
+  "required": ["schema", "groups"],
+  "properties": {
+    "schema": { "const": "ai-agent.services/v1" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "items"],
+        "properties": {
+          "id": { "$ref": "#/definitions/id" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "url"],
+              "properties": {
+                "id": { "$ref": "#/definitions/id" },
+                "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "^https?://[^@/?#:]+(:[0-9]+)?([/?#]|$)",
+                  "description": "http or https. No user:password@ and no secret in the query string."
+                },
+                "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+                "icon": {
+                  "description": "A built-in icon name, or an image under _env/ on this server (lower-case svg, png, webp, jpg, jpeg or gif; no .., //, query or fragment). Remote URLs are rejected.",
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "server",
+                        "cluster",
+                        "storage",
+                        "network",
+                        "database",
+                        "ticket",
+                        "monitor",
+                        "chart",
+                        "terminal",
+                        "shield",
+                        "backup",
+                        "book",
+                        "mail",
+                        "link"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^_env/(?!.*(\\.\\.|//))[^?#\\\\\\s]+\\.(svg|png|webp|jpg|jpeg|gif)$"
+                    }
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+                },
+                "pinned": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "id": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "description": "Stable and unique in the file."
+    }
+  }
+}

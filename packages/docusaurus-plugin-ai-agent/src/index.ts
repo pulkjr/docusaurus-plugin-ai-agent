@@ -12,6 +12,8 @@ import {
   normalizeRoute,
   writeIndexFiles,
 } from './node/indexer.js';
+import { lastCommits } from './node/revision.js';
+import { formatSummary, reviewProblems, summarizeOwnership } from './node/ownership.js';
 import { buildStamp } from './node/buildStamp.js';
 import { DATA_DIR, PLUGIN_NAME, type ClientConfig, type Skill } from './shared/types.js';
 import { ENV_SCHEMA, type EnvFile } from './shared/envFile.js';
@@ -36,6 +38,16 @@ function collectDocs(docsContents: unknown[]): DocMeta[] {
     for (const v of versions) docs.push(...v.docs);
   }
   return docs;
+}
+
+/** Fill in each doc's last commit (a short hash). Quietly leaves it out when git can't say. */
+async function addCommits(siteDir: string, docs: DocMeta[]): Promise<void> {
+  const files = docs.map((d) => d.source.replace(/^@site[\\/]/, ''));
+  const commits = await lastCommits(siteDir, files);
+  for (const d of docs) {
+    const c = commits.get(d.source.replace(/^@site[\\/]/, ''));
+    if (c) d.commit = c;
+  }
 }
 
 const PLUGIN_VERSION: string = (
@@ -122,12 +134,17 @@ export default function pluginAiAgent(
   }
 
   /** An environment file in the build would be deployed everywhere and shadow the server's. */
-  function assertNoEnvFileShipped(outDir: string) {
-    if (!envRelPath) return;
-    const file = path.join(outDir, envRelPath);
+  function assertNoEnvFileShipped(
+    outDir: string,
+    configured = options.envFile,
+    what = 'environment file',
+  ) {
+    const url = envFileUrl(baseUrl, configured);
+    if (!url.startsWith(baseUrl)) return;
+    const file = path.join(outDir, url.slice(baseUrl.length));
     if (existsSync(file)) {
       throw new Error(
-        `[${PLUGIN_NAME}] The build contains the environment file ${path.relative(siteDir, file)}. ` +
+        `[${PLUGIN_NAME}] The build contains the ${what} ${path.relative(siteDir, file)}. ` +
           'It must live on each web server, outside the deployed site (plan D6). ' +
           'Remove it from static/ (or wherever it comes from) and map it on the server instead.',
       );
@@ -165,6 +182,7 @@ export default function pluginAiAgent(
         gitSha: stamp.gitSha,
         builtAt: stamp.builtAt,
         envFileUrl: envFileUrl(baseUrl, options.envFile),
+        servicesFileUrl: envFileUrl(baseUrl, options.servicesFile),
         aboutRoute: joinUrl(baseUrl, options.aboutRoute),
         apiKeyHelpUrl: options.apiKeyHelpUrl,
         apiKeyCheckPath: options.apiKeyCheckPath,
@@ -223,6 +241,7 @@ export default function pluginAiAgent(
       if (!isDevServer) return;
       const docsContents = Object.values(allContent['docusaurus-plugin-content-docs'] ?? {});
       const docs = collectDocs(docsContents);
+      await addCommits(siteDir, docs);
       const steps = await resolveProcedures(siteDir, docs, options.procedure);
       const inputs = await collectFromSources(siteDir, docs);
       const data = buildIndexData(inputs, steps, options, baseUrl);
@@ -233,6 +252,7 @@ export default function pluginAiAgent(
 
     async postBuild({ outDir, routesPaths, routesBuildMetadata, plugins }) {
       assertNoEnvFileShipped(outDir);
+      assertNoEnvFileShipped(outDir, options.servicesFile, 'services file');
       const devOnly = DEV_ONLY_AI_OPTIONS.filter((k) => options[k] !== undefined);
       if (devOnly.length) {
         log.warn(
@@ -246,6 +266,7 @@ export default function pluginAiAgent(
         .map((p) => p.content);
       const docs = collectDocs(docsContents);
       const docsByPermalink = new Map(docs.map((d) => [normalizeRoute(d.permalink), d]));
+      await addCommits(siteDir, docs);
       const steps = await resolveProcedures(siteDir, docs, options.procedure);
       const inputs = await collectFromBuild({
         outDir,
@@ -260,6 +281,14 @@ export default function pluginAiAgent(
       log.info(
         `indexed ${data.manifest.pages.length} pages / ${data.chunks.chunks.length} chunks (v${pointer.version})`,
       );
+      try {
+        const summary = formatSummary(
+          summarizeOwnership(data.manifest.pages, new Date(), reviewProblems(docs)),
+        );
+        if (summary) log.info(summary);
+      } catch {
+        /* the summary is information only */
+      }
       if (options.embeddings.enabled) {
         log.warn(
           'embeddings.enabled is set, but build-time embeddings are not implemented yet (Phase 2).',

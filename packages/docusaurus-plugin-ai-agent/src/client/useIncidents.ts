@@ -176,7 +176,10 @@ export const incidents = {
     if (wasActive) incidents.setActive(null);
   },
   /** Pin a docs page to an incident (the active one when no id is given). */
-  pin(page: { url: string; title: string; kind: PageKind }, id = incidents.active()?.id): boolean {
+  pin(
+    page: { url: string; title: string; kind: PageKind; commit?: string; lastUpdatedAt?: string },
+    id = incidents.active()?.id,
+  ): boolean {
     if (!id) return false;
     incidents.update(id, (i) => (i.closedAt ? i : pinPage(i, page, snapshot.actor)));
     return true;

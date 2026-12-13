@@ -7,6 +7,8 @@
  * narrative sections, and a person signs them off.
  */
 import { maskSecrets } from './redact.js';
+import { revisionText } from './revision.js';
+import type { DocRevision } from '../shared/types.js';
 import {
   CATEGORY_LABEL,
   METRIC_LABEL,
@@ -248,7 +250,7 @@ export function incidentRecord(inc: Incident, maxChars = 60_000): string {
               );
             const outputs = p.notes.filter((n) => n.annotation.kind === 'output').length;
             return [
-              `- ${p.title} (${p.url})${p.pinned ? ', pinned' : ''}${outputs ? `, ${outputs} command output(s) recorded` : ''}`,
+              `- ${p.title} (${p.url})${p.pinned ? ', pinned' : ''}${p.revision ? `, ${revisionText(p.revision)}` : ''}${outputs ? `, ${outputs} command output(s) recorded` : ''}`,
               ...notes,
             ].join('\n');
           })
@@ -306,6 +308,8 @@ export interface ProcedureUse {
   url: string;
   title: string;
   pinned: boolean;
+  /** The doc revision the team used: when pinned, else when the first note was written. */
+  revision?: DocRevision;
   /** Inline notes / outputs written on this page (or its steps), oldest first. */
   notes: (TimelineEntry & { annotation: NonNullable<TimelineEntry['annotation']> })[];
 }
@@ -324,7 +328,13 @@ const noteWhere = (e: TimelineEntry) => {
 export function proceduresUsed(inc: Incident): ProcedureUse[] {
   const byUrl = new Map<string, ProcedureUse>();
   for (const p of pagesOf(inc)) {
-    byUrl.set(p.url, { url: p.url, title: p.title, pinned: true, notes: [] });
+    byUrl.set(p.url, {
+      url: p.url,
+      title: p.title,
+      pinned: true,
+      ...(p.revision ? { revision: p.revision } : {}),
+      notes: [],
+    });
   }
   for (const e of sortedEntries(inc)) {
     if (!e.annotation || e.struck) continue;
@@ -335,6 +345,7 @@ export function proceduresUsed(inc: Incident): ProcedureUse[] {
       u = { url, title: a.procedureTitle ?? a.pageTitle, pinned: false, notes: [] };
       byUrl.set(url, u);
     }
+    if (!u.revision && a.revision) u.revision = a.revision;
     u.notes.push(e as ProcedureUse['notes'][number]);
   }
   return Array.from(byUrl.values());
@@ -351,6 +362,7 @@ function proceduresSection(inc: Incident, L: string[]) {
       '',
       [
         p.pinned ? 'Pinned to the incident.' : '',
+        p.revision ? `Revision: ${revisionText(p.revision)}.` : '',
         outputs ? `${outputs} command output(s) recorded (see appendix).` : '',
       ]
         .filter(Boolean)

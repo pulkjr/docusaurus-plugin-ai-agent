@@ -1,0 +1,41 @@
+{
+  "schema": "ai-agent.services/v1",
+  "title": "Boston environment tools",
+  "groups": [
+    {
+      "id": "virtualization",
+      "name": "Virtualization",
+      "items": [
+        {
+          "id": "vcenter-bos-01",
+          "name": "vCenter BOS-01",
+          "url": "https://vcenter-bos-01.corp.example/ui/",
+          "description": "Prod Boston compute clusters",
+          "icon": "cluster",
+          "tags": ["vmware", "prod"],
+          "pinned": true
+        },
+        {
+          "id": "vcenter-bos-02",
+          "name": "vCenter BOS-02 (DR)",
+          "url": "https://vcenter-bos-02.corp.example/ui/",
+          "icon": "_env/icons/vcenter.svg",
+          "tags": ["vmware", "dr"]
+        }
+      ]
+    },
+    {
+      "id": "itsm",
+      "name": "Service management",
+      "items": [
+        {
+          "id": "service-manager",
+          "name": "Service Manager",
+          "url": "https://itsm.corp.example/",
+          "icon": "ticket",
+          "pinned": true
+        }
+      ]
+    }
+  ]
+}

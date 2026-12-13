@@ -35,7 +35,12 @@ const config: Config = {
     [
       'classic',
       {
-        docs: { sidebarPath: './sidebars.ts', routeBasePath: '/docs' },
+        docs: {
+          sidebarPath: './sidebars.ts',
+          routeBasePath: '/docs',
+          showLastUpdateTime: true,
+          editUrl: 'https://github.com/pulkjr/docusaurus-plugin-ai-agent/edit/main/examples/site/',
+        },
         blog: false,
         theme: { customCss: './src/css/custom.css' },
       } satisfies Preset.Options,
@@ -47,6 +52,7 @@ const config: Config = {
       'docusaurus-plugin-ai-agent',
       {
         ...devAi,
+        docsOwner: 'docs-team@example.com',
         apiKeyHelpUrl: '/docs/ai-agent/api-key',
         index: {
           // Docs about the assistant itself shouldn't outrank runbooks in answers.

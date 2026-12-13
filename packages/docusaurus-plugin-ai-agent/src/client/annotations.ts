@@ -12,6 +12,7 @@
  * This file is pure (no DOM, no React): the anchoring, the secret check and
  * the merging of both sources into one list the page can draw.
  */
+import type { DocRevision } from '../shared/types.js';
 import type { EntryAnnotation, Incident, TimelineEntry } from './incident.js';
 
 export type NoteKind = EntryAnnotation['kind'];
@@ -38,6 +39,8 @@ export interface RunNote {
   by: string;
   struck?: { at: number; by: string };
   sentAt?: number;
+  /** The doc revision the note was written against (run v2). */
+  revision?: DocRevision;
 }
 
 /** One note as the page draws it, whichever store it came from. */
@@ -56,6 +59,7 @@ export interface PageNote {
   struck: boolean;
   edited: boolean;
   sentAt?: number;
+  revision?: DocRevision;
   from: { incidentId: string; entryId: string } | { runId: string; noteId: string };
 }
 
@@ -166,6 +170,7 @@ export function incidentNotes(inc: Incident, pageUrl?: string): PageNote[] {
         struck: Boolean(e.struck),
         edited: Boolean(e.revisions?.length),
         ...(a.sentAt ? { sentAt: a.sentAt } : {}),
+        ...(a.revision ? { revision: a.revision } : {}),
         from: { incidentId: inc.id, entryId: e.id },
       };
     });
@@ -193,6 +198,7 @@ export function runNotes(
       struck: Boolean(n.struck),
       edited: false,
       ...(n.sentAt ? { sentAt: n.sentAt } : {}),
+      ...(n.revision ? { revision: n.revision } : {}),
       from: { runId: run.id, noteId: n.id },
     }));
 }

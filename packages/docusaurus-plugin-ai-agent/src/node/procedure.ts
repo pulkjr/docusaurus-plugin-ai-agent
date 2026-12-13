@@ -10,6 +10,12 @@ export interface DocMeta {
   description?: string;
   frontMatter: Record<string, unknown>;
   tags: { label: string }[];
+  /** From the docs plugin (`showLastUpdateTime`): epoch ms (some versions give seconds). */
+  lastUpdatedAt?: number | null;
+  /** From the docs plugin's `editUrl` option. */
+  editUrl?: string;
+  /** Short hash of the last commit touching the source, filled in by the build (revision.ts). */
+  commit?: string;
 }
 
 export interface ProcedureOptions {

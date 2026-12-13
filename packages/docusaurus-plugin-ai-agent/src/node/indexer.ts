@@ -6,6 +6,13 @@ import { extractPage, type ExtractedPage, type ExtractedSection } from './html.j
 import { chunkSections } from './chunk.js';
 import { slugify } from './slug.js';
 import { resolveSourcePath, type DocMeta } from './procedure.js';
+import {
+  ownersOf,
+  parseCadenceDays,
+  parseReviewDate,
+  resolveOwners,
+  reviewDueDate,
+} from './ownership.js';
 import type { PluginOptions } from '../options.js';
 import type {
   ChunksFile,
@@ -21,6 +28,13 @@ export interface PageInput {
   url: string;
   page: ExtractedPage;
   meta?: DocMeta;
+}
+
+/** Epoch ms or seconds (docs plugin versions differ) → ISO string; undefined if unusable. */
+export function isoFromDocs(v: unknown): string | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return undefined;
+  const d = new Date(v < 1e11 ? v * 1000 : v);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
 export function normalizeRoute(url: string): string {
@@ -85,7 +99,22 @@ export function buildIndexData(
         boost,
       };
       const owners = ownersOf(fm[opts.procedure.ownerKey]);
-      if (owners.length) docPage.owners = owners;
+      if (owners.length) {
+        docPage.owners = owners;
+        docPage.ownerSource = 'doc';
+      }
+      if (meta?.source) docPage.sourcePath = meta.source.replace(/^@site[\\/]/, '');
+      const updated = isoFromDocs(meta?.lastUpdatedAt);
+      if (updated) docPage.lastUpdatedAt = updated;
+      if (meta?.commit) docPage.commit = meta.commit;
+      if (typeof meta?.editUrl === 'string' && meta.editUrl) docPage.editUrl = meta.editUrl;
+      const reviewed = parseReviewDate(fm.lastReviewed);
+      if (reviewed) docPage.lastReviewed = reviewed;
+      const cadence = parseCadenceDays(fm.reviewCadence);
+      if (cadence && typeof fm.reviewCadence === 'string') {
+        docPage.reviewCadence = fm.reviewCadence.trim();
+        if (reviewed) docPage.reviewDue = reviewDueDate(reviewed, cadence);
+      }
       pages.push(docPage);
       byUrl.set(route, docPage);
       for (const c of chunkSections(page.sections, opts.index.chunkChars)) {
@@ -108,25 +137,26 @@ export function buildIndexData(
       const stepPage = byUrl.get(normalizeRoute(s.url));
       if (stepPage && stepPage !== proc) {
         stepPage.partOf = [...new Set([...(stepPage.partOf ?? []), proc.url])];
-        if (!stepPage.owners && proc.owners) stepPage.owners = proc.owners;
+        if (!stepPage.owners && proc.owners?.length && proc.ownerSource !== 'default') {
+          stepPage.owners = proc.owners;
+          stepPage.ownerSource = 'procedure';
+        }
       }
+    }
+  }
+  // Last in the chain: the site-wide owner, so every doc has a recipient when docsOwner is set.
+  for (const p of pages) {
+    if (p.owners?.length) continue;
+    const r = resolveOwners({ doc: undefined, docsOwner: opts.docsOwner });
+    if (r.source) {
+      p.owners = r.owners;
+      p.ownerSource = r.source;
     }
   }
   return { manifest: { pages }, chunks: { chunks } };
 }
 
-/** "a@x.com, B" | ["a@x.com", "B"] → trimmed, de-duplicated list. */
-export function ownersOf(v: unknown): string[] {
-  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,;]/) : [];
-  return [
-    ...new Set(
-      list
-        .filter((x): x is string => typeof x === 'string')
-        .map((x) => x.trim())
-        .filter(Boolean),
-    ),
-  ].slice(0, 20);
-}
+export { ownersOf };
 
 function hash(content: string): string {
   return createHash('sha256').update(content).digest('hex').slice(0, 12);

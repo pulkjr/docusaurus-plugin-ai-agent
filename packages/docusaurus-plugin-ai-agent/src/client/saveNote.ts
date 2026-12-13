@@ -1,6 +1,7 @@
 import type { DocPage } from '../shared/types.js';
 import type { EntryAnnotation, Incident } from './incident.js';
 import { clampOutput, noteEntryText, type Anchor, type NoteKind } from './annotations.js';
+import { revisionOf } from './revision.js';
 import { incidents } from './useIncidents.js';
 import type { WorklogApi } from './useWorklog.js';
 import type { Run } from './worklog.js';
@@ -13,7 +14,7 @@ import type { Run } from './worklog.js';
 export function saveProcessNote(n: {
   kind: NoteKind;
   text: string;
-  page: Pick<DocPage, 'url' | 'title'>;
+  page: Pick<DocPage, 'url' | 'title' | 'commit' | 'lastUpdatedAt'>;
   anchor?: Anchor;
   command?: string;
   stepN?: number;
@@ -26,6 +27,7 @@ export function saveProcessNote(n: {
   const anchor = n.anchor ?? {};
   const body = n.kind === 'output' ? clampOutput(n.text).text : n.text.trim();
   const out = { incident: false, run: false };
+  const revision = revisionOf(n.page);
   if (!body) return out;
   const where = {
     pageUrl: n.page.url,
@@ -33,6 +35,7 @@ export function saveProcessNote(n: {
     anchor,
     ...(n.command ? { command: n.command } : {}),
     ...(n.stepN ? { stepN: n.stepN } : {}),
+    ...(revision ? { revision } : {}),
   };
   if (n.inc && !n.inc.closedAt) {
     const annotation: EntryAnnotation = {

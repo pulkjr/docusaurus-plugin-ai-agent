@@ -6,6 +6,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 import { useAiConfig } from '../../client/config.js';
 import { useWorklog, type WorklogApi } from '../../client/useWorklog.js';
 import { useDocsData } from '../../client/hooks.js';
+import { revisionOf } from '../../client/revision.js';
 import { findPage } from '../../client/data.js';
 import { NOTE_KIND_LABEL, commandLabel, runNotes } from '../../client/annotations.js';
 import { siteStorage } from '../../client/siteStorage.js';
@@ -218,6 +219,7 @@ function RunNotes({ run, dayStart }: { run: Run; dayStart: number }) {
             procedureTitle={run.procedureTitle}
             procedureUrl={run.procedureUrl}
             owners={data ? findPage(data, run.procedureUrl)?.owners : undefined}
+            revision={revisionOf(data ? findPage(data, run.procedureUrl) : undefined)}
             notes={improvements}
             context={`While working “${run.label || run.procedureTitle}”`}
             onClose={() => setEmailing(false)}

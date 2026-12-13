@@ -2,6 +2,7 @@ import React from 'react';
 import Layout from '@theme/Layout';
 import Head from '@docusaurus/Head';
 import { useAiConfig } from '../../client/config.js';
+import { useServices } from '../../client/useServices.js';
 import AiOffNotice from '../AiAgent/AiOffNotice.js';
 import Diagnostics from './Diagnostics.js';
 import SiteData from './SiteData.js';
@@ -13,6 +14,71 @@ function hostOf(url?: string): string {
   } catch {
     return '—';
   }
+}
+
+/** The services file: status, item count and the items that were skipped. */
+function ServicesStatus() {
+  const config = useAiConfig();
+  const services = useServices();
+  const label =
+    services.status === 'loading'
+      ? 'Checking…'
+      : services.status === 'ok'
+        ? 'OK'
+        : services.status === 'missing'
+          ? 'Missing'
+          : 'Invalid';
+  const problems =
+    services.status === 'ok'
+      ? services.problems
+      : services.status === 'invalid'
+        ? services.errors
+        : services.status === 'error'
+          ? [services.message]
+          : [];
+  return (
+    <section aria-labelledby="services-status">
+      <h2 id="services-status" className={styles.h2}>
+        Environment services
+      </h2>
+      <dl className={styles.facts}>
+        <dt>Services file</dt>
+        <dd>
+          <code>{config.servicesFileUrl}</code>
+        </dd>
+        <dt>Status</dt>
+        <dd data-testid="services-status">{services.status === 'error' ? 'Error' : label}</dd>
+        {services.status === 'ok' && (
+          <>
+            <dt>Services listed</dt>
+            <dd data-testid="services-count">{services.itemCount}</dd>
+          </>
+        )}
+      </dl>
+      {services.status === 'missing' && (
+        <p data-testid="services-missing">
+          There is no services file on this server. That is fine: no environment services are
+          listed. {services.hint}
+        </p>
+      )}
+      {problems.length ? (
+        <>
+          <p>
+            {services.status === 'ok'
+              ? 'These items were skipped. The rest are listed.'
+              : 'The services file cannot be used:'}
+          </p>
+          <ul data-testid="services-problems">
+            {problems.map((e) => (
+              <li key={e}>
+                <code>{e}</code>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </section>
+  );
 }
 
 /** Environment status: which environment file applies and why AI is on or off. */
@@ -63,6 +129,7 @@ export default function AiAgentAboutPage() {
             </ul>
           </section>
         ) : null}
+        <ServicesStatus />
         <Diagnostics />
         <SiteData />
       </main>

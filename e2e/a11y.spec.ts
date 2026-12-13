@@ -260,6 +260,30 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ]);
     });
 
+    test('services file: about page section, ok with a skipped item, then missing', async ({
+      page,
+    }, info) => {
+      await prime(page, '/about');
+      await expect(page.getByTestId('services-status')).toHaveText('OK');
+      await expect(page.getByTestId('services-problems')).toBeVisible();
+      await audit(page, info, 'about-services-ok', ['main']);
+
+      await page.route('**/_env/ai-agent.services.json', (r) =>
+        r.fulfill({ status: 404, body: 'Not found' }),
+      );
+      await page.reload();
+      await expect(page.getByTestId('services-status')).toHaveText('Missing');
+      await audit(page, info, 'about-services-missing', ['main']);
+
+      await page.unroute('**/_env/ai-agent.services.json');
+      await page.route('**/_env/ai-agent.services.json', (r) =>
+        r.fulfill({ json: { schema: 'ai-agent.services/v9', groups: [] } }),
+      );
+      await page.reload();
+      await expect(page.getByTestId('services-status')).toHaveText('Invalid');
+      await audit(page, info, 'about-services-invalid', ['main']);
+    });
+
     test('environment file: about page, AI off and the service notice', async ({ page }, info) => {
       await prime(page, '/about');
       await expect(page.getByTestId('ai-status')).toHaveText('On');

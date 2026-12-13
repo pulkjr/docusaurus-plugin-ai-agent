@@ -18,12 +18,14 @@
  * Pure functions + a thin Storage wrapper: no React, easy to test.
  */
 import { isHttpUrl } from './urls.js';
+import { revisionOf } from './revision.js';
+import type { DocRevision } from '../shared/types.js';
 import type { MilestoneRule } from './milestoneRules.js';
 import { readRecord, stamp, type Versioned } from './siteStorage.js';
 
 /** Stored schema version of an incident. Bump it, and add a fixture, when a field is added. */
-/** 2: entries gain `strikes` (strike/restore history, plan A8). */
-export const INCIDENT_VERSION = 2;
+/** 2: entries gain `strikes` (strike/restore history, plan A8). 3: agent entries gain `citedUrls`/`indexVersion`; pages and notes gain `revision` (plan E1). */
+export const INCIDENT_VERSION = 3;
 
 export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
 export const SEVERITIES: readonly Severity[] = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
@@ -77,6 +79,9 @@ export interface TimelineEntry {
   strikes?: StrikeEvent[];
   /** Team room persona that answered (agent entries only). */
   persona?: { id: string; name: string };
+  /** Agent entries (v3): doc URLs the answer linked to or its tools read, and the index it used. */
+  citedUrls?: string[];
+  indexVersion?: string;
   /** Marks an incident milestone (rule) done or skipped. Strike the entry to undo. */
   milestone?: MilestoneMark;
   /** A note or command output pinned to a place in a procedure page (see annotations.ts). */
@@ -97,6 +102,8 @@ export interface EntryAnnotation {
   procedureTitle?: string;
   /** Improvement sent to the process owner. */
   sentAt?: number;
+  /** The doc revision the note was written against (v3). */
+  revision?: DocRevision;
 }
 
 export interface MilestoneMark {
@@ -283,6 +290,8 @@ export interface IncidentPage {
   kind: PageKind;
   pinnedAt: number;
   pinnedBy: string;
+  /** The doc revision when it was pinned (v3). */
+  revision?: DocRevision;
 }
 export type PageKind = 'procedure' | 'procedure step' | 'page';
 
@@ -1145,7 +1154,7 @@ export function visitedPages(
 
 export function pinPage(
   inc: Incident,
-  page: { url: string; title: string; kind: PageKind },
+  page: { url: string; title: string; kind: PageKind; commit?: string; lastUpdatedAt?: string },
   actor: string,
   now = Date.now(),
 ): Incident {
@@ -1156,6 +1165,7 @@ export function pinPage(
     kind: page.kind,
     pinnedAt: now,
     pinnedBy: actor.trim() || 'Unknown',
+    ...(revisionOf(page) ? { revision: revisionOf(page) } : {}),
   };
   return addEntry(
     { ...inc, pages: [...pagesOf(inc), p], updatedAt: now },

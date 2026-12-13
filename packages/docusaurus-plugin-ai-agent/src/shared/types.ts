@@ -73,7 +73,18 @@ export interface ProcedureStep {
   url?: string;
 }
 
-export interface DocPage {
+/** Where a doc's owners came from (plan E4): its own front matter, its procedure, or `docsOwner`. */
+export type OwnerSource = 'doc' | 'procedure' | 'default';
+
+/** The revision of a doc a page was built from (plan E1). All fields are optional. */
+export interface DocRevision {
+  /** Short hash of the last commit that touched the source file. */
+  commit?: string;
+  /** ISO 8601 time of the last update (from the docs plugin's `showLastUpdateTime`). */
+  lastUpdatedAt?: string;
+}
+
+export interface DocPage extends DocRevision {
   id: number;
   /** Pathname including baseUrl, no trailing hash. */
   url: string;
@@ -93,6 +104,18 @@ export interface DocPage {
   partOf?: string[];
   /** Process owners (names or emails) from front matter; steps inherit their procedure's. */
   owners?: string[];
+  /** Where `owners` came from; absent when nobody is named (no `docsOwner` set). */
+  ownerSource?: OwnerSource;
+  /** Source file relative to the site directory, e.g. "docs/runbooks/x.md". */
+  sourcePath?: string;
+  /** Link to edit the source, from the docs plugin's `editUrl`. Render it only through safeHref. */
+  editUrl?: string;
+  /** Front matter `lastReviewed`, "YYYY-MM-DD". */
+  lastReviewed?: string;
+  /** Front matter `reviewCadence` as written, e.g. "90d" (valid values only). */
+  reviewCadence?: string;
+  /** lastReviewed + reviewCadence, "YYYY-MM-DD". */
+  reviewDue?: string;
 }
 
 export interface DocChunk {
@@ -173,6 +196,8 @@ export interface ClientConfig {
   builtAt: string;
   /** Absolute path of the environment file (`ai-agent.env/v1`). */
   envFileUrl: string;
+  /** Absolute path of the services file (`ai-agent.services/v1`). */
+  servicesFileUrl: string;
   /** Route of the About page (environment status). */
   aboutRoute: string;
   endpoint?: string;

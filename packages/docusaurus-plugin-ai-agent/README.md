@@ -44,61 +44,98 @@ on at all. An edit takes effect on the next page load.
   Check a file before deploying it: `npx docusaurus-plugin-ai-agent validate-env ai-agent.env.json`.
 - The build fails if the environment file ends up in `build/` (e.g. from `static/`).
 
+### Services file
+
+Each environment has its own vCenter servers, service manager and other tools. List them in a
+second file next to the environment file, `<baseUrl>_env/ai-agent.services.json` (the
+`servicesFile` option). It works with AI on or off.
+
+- `schema`, `groups[].name`, `items[].id`, `items[].name` and `items[].url` are required.
+  Unknown fields are ignored. Ids are unique. URLs are `http` or `https`, with no credentials
+  and no secret in the query.
+- `icon` is one of the built-in names (`server`, `cluster`, `storage`, `network`, `database`,
+  `ticket`, `monitor`, `chart`, `terminal`, `shield`, `backup`, `book`, `mail`, `link`) or an
+  image under `_env/` on the same server (`_env/icons/vcenter.svg`; svg, png, webp, jpg, jpeg or gif,
+  lower case). Remote icon URLs are rejected. An unknown or missing icon shows `link`.
+- A bad item is skipped and listed on `/about`; the rest still show. A wrong `schema` makes the
+  whole file invalid.
+- The shape is in `schemas/ai-agent.services.v1.json`, with an example in `schemas/examples/`.
+  Check a file before deploying it: `npx docusaurus-plugin-ai-agent validate-env ai-agent.services.json`.
+  The command checks both kinds of file (it reads the `schema` field) and exits 1 on any problem,
+  including a skipped item.
+- The build fails if the services file ends up in `build/`.
+
 The `endpoint`, `chatModel`, `embeddingModel`, `modelAllowlist` and `apiKeyUnlockUrl` options
 are for `docusaurus start` only: the dev server serves an environment file made from them. A
 production build ignores them, and warns, because plugin options are visible in the site bundle.
 
 ## Options
 
-| Option                           | Default                                                                             | Description                                                                                                                          |
-| -------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `envFile`                        | `'_env/ai-agent.env.json'`                                                          | Where the environment file is fetched, relative to `baseUrl` or an absolute path on the same server.                                 |
-| `aboutRoute`                     | `'/about'`                                                                          | Environment status page: AI on or off, and why.                                                                                      |
-| `endpoint`                       | none                                                                                | **Dev server only.** OpenAI-compatible base URL (`…/v1`). Production reads the environment file.                                     |
-| `chatModel`                      | required with `endpoint`                                                            | **Dev server only.** Default model id.                                                                                               |
-| `apiKeyHelpUrl`                  | none                                                                                | Your page explaining how to get and unlock a key. The onboarding modal links to it.                                                  |
-| `apiKeyUnlockUrl`                | none                                                                                | **Dev server only.** Linked from the "key locked" banner.                                                                            |
-| `keyLockedMatcher`               | `{ statuses: [401, 403, 423], messagePattern: 'lock' }`                             | How to recognise a locked key: HTTP status plus a case-insensitive regex on the error body. A locked key is kept, never deleted.     |
-| `onboarding`                     | `'on-demand'`                                                                       | Show the key modal on the first AI use (`'on-demand'`), or on the first visit (`'first-visit'`).                                     |
-| `modelAllowlist`                 | none                                                                                | **Dev server only.** Restrict the models offered by the `/chat` model picker.                                                        |
-| `chatPageRoute`                  | `'/chat'`                                                                           | Full-page chat route.                                                                                                                |
-| `systemPromptExtra`              | none                                                                                | Extra site-specific instructions, e.g. escalation policy.                                                                            |
-| `maxToolRounds`                  | `6`                                                                                 | Tool-call rounds before the model must answer.                                                                                       |
-| `pageContextChars`               | `6000`                                                                              | Characters of the current page sent as context.                                                                                      |
-| `toolResultChars`                | `8000`                                                                              | Maximum characters per tool result.                                                                                                  |
-| `apiKeyCheckPath`                | `'/models'`                                                                         | Authenticated GET used to verify a key in the onboarding dialog. Use `/key` for OpenRouter, whose `/models` is public.               |
-| `chatHistory.storage`            | `'local'`                                                                           | Where chats are saved: `'local'` survives closing the browser; `'session'` keeps them for the tab only (shared machines).            |
-| `chatHistory.maxChats`           | `20`                                                                                | Oldest chats beyond this are deleted.                                                                                                |
-| `chatHistory.retentionDays`      | `14`                                                                                | Chats untouched this long are deleted.                                                                                               |
-| `worklog.enabled`                | `true`                                                                              | Step tracker beside the agent icon (works without AI) and the work log page.                                                         |
-| `worklog.route`                  | `'/worklog'`                                                                        | Route of the work log page: ticked steps by day, with times, and a Resume button.                                                    |
-| `worklog.retentionDays`          | `60`                                                                                | Runs untouched this long are deleted, except a run with a work item that changed after its day was last exported.                    |
-| `incident.enabled`               | `true`                                                                              | Incident mode: `/incident` and `/note` commands, the navbar clock, the incident page and the after-action report (works without AI). |
-| `incident.route`                 | `'/incident'`                                                                       | Route of the incident page (list, timeline, report). Add a navbar link to it, e.g. `{ to: '/incident', label: 'Incidents' }`.        |
-| `incident.retentionDays`         | `365`                                                                               | Deprecated and ignored: incidents, open or closed, are never deleted automatically. Accepted so existing configs keep validating.    |
-| `incident.logPageViews`          | `true`                                                                              | During an incident, log each docs page opened (once per page) to the timeline.                                                       |
-| `incident.exportReminderMinutes` | `30`                                                                                | While a SEV1/SEV2 incident is open, ask for a downloaded copy of its JSON this often. `0` turns it off.                              |
-| `incident.aiDraft`               | `true`                                                                              | Offer **Draft with AI** for the after-action report narrative, using the chat model.                                                 |
-| `incident.personas`              | `[]`                                                                                | Change, remove or add incident team members. See [Incident team](#incident-team).                                                    |
-| `incident.milestones`            | `[]`                                                                                | Change, remove or add what the team owes during an incident (update cadence, deadlines). See [Milestones](#incident-milestones).     |
-| `index.includeRoutes`            | `[]`                                                                                | Route prefixes to index. Empty means all.                                                                                            |
-| `index.excludeRoutes`            | `['/search','/chat','/worklog','/incident','**/tags','/blog/archive','/blog/page']` | Prefixes, or `**/segment` to match a path segment at any depth.                                                                      |
-| `index.contentSelector`          | `'article'`                                                                         | Main content selector in the built HTML.                                                                                             |
-| `index.chunkChars`               | `1500`                                                                              | Target chunk size.                                                                                                                   |
-| `index.boost`                    | `[{ frontMatterKey: 'type', value: 'procedure', factor: 1.25 }]`                    | Ranking multipliers by front matter.                                                                                                 |
-| `procedure.frontMatterKey`       | `'type'`                                                                            | Front matter key that marks a procedure.                                                                                             |
-| `procedure.value`                | `'procedure'`                                                                       | Value of that key.                                                                                                                   |
-| `procedure.includePattern`       | `^\s*include::\[([^\]]*)\]\(([^)\s]+)\)\s*$`                                        | Regex with two groups: (1) step title and (2) relative path.                                                                         |
-| `search.placeholder`             | `'Search docs or ask the agent…'`                                                   |                                                                                                                                      |
-| `search.pageRoute`               | `'/search'`                                                                         | Full search page route.                                                                                                              |
-| `search.hotkeys`                 | `true`                                                                              | <kbd>/</kbd> focuses the search.                                                                                                     |
-| `search.navbarResults`           | `8`                                                                                 | Results shown in the dropdown.                                                                                                       |
-| `search.defaultAction`           | `'agent'`                                                                           | What <kbd>Enter</kbd> does when a key is saved: ask the agent, or open the top result. Without a key it always opens the top result. |
-| `skills.dir`                     | `'ai-skills'`                                                                       | Folder of skill files, relative to the site directory.                                                                               |
-| `skills.disableBuiltins`         | `false`                                                                             | `true`, or a list of built-in commands to drop.                                                                                      |
-| `embeddings.*`                   | disabled                                                                            | Reserved for Phase 2 (hybrid vector retrieval).                                                                                      |
+| Option                           | Default                                                                             | Description                                                                                                                               |
+| -------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `envFile`                        | `'_env/ai-agent.env.json'`                                                          | Where the environment file is fetched, relative to `baseUrl` or an absolute path on the same server.                                      |
+| `servicesFile`                   | `'_env/ai-agent.services.json'`                                                     | Where the services file is fetched, relative to `baseUrl` or an absolute path on the same server.                                         |
+| `aboutRoute`                     | `'/about'`                                                                          | Environment status page: AI on or off, and why.                                                                                           |
+| `endpoint`                       | none                                                                                | **Dev server only.** OpenAI-compatible base URL (`…/v1`). Production reads the environment file.                                          |
+| `chatModel`                      | required with `endpoint`                                                            | **Dev server only.** Default model id.                                                                                                    |
+| `apiKeyHelpUrl`                  | none                                                                                | Your page explaining how to get and unlock a key. The onboarding modal links to it.                                                       |
+| `docsOwner`                      | none                                                                                | Who owns docs that name no owner: an email or alias (or several, comma separated). See [Doc owners and reviews](#doc-owners-and-reviews). |
+| `apiKeyUnlockUrl`                | none                                                                                | **Dev server only.** Linked from the "key locked" banner.                                                                                 |
+| `keyLockedMatcher`               | `{ statuses: [401, 403, 423], messagePattern: 'lock' }`                             | How to recognise a locked key: HTTP status plus a case-insensitive regex on the error body. A locked key is kept, never deleted.          |
+| `onboarding`                     | `'on-demand'`                                                                       | Show the key modal on the first AI use (`'on-demand'`), or on the first visit (`'first-visit'`).                                          |
+| `modelAllowlist`                 | none                                                                                | **Dev server only.** Restrict the models offered by the `/chat` model picker.                                                             |
+| `chatPageRoute`                  | `'/chat'`                                                                           | Full-page chat route.                                                                                                                     |
+| `systemPromptExtra`              | none                                                                                | Extra site-specific instructions, e.g. escalation policy.                                                                                 |
+| `maxToolRounds`                  | `6`                                                                                 | Tool-call rounds before the model must answer.                                                                                            |
+| `pageContextChars`               | `6000`                                                                              | Characters of the current page sent as context.                                                                                           |
+| `toolResultChars`                | `8000`                                                                              | Maximum characters per tool result.                                                                                                       |
+| `apiKeyCheckPath`                | `'/models'`                                                                         | Authenticated GET used to verify a key in the onboarding dialog. Use `/key` for OpenRouter, whose `/models` is public.                    |
+| `chatHistory.storage`            | `'local'`                                                                           | Where chats are saved: `'local'` survives closing the browser; `'session'` keeps them for the tab only (shared machines).                 |
+| `chatHistory.maxChats`           | `20`                                                                                | Oldest chats beyond this are deleted.                                                                                                     |
+| `chatHistory.retentionDays`      | `14`                                                                                | Chats untouched this long are deleted.                                                                                                    |
+| `worklog.enabled`                | `true`                                                                              | Step tracker beside the agent icon (works without AI) and the work log page.                                                              |
+| `worklog.route`                  | `'/worklog'`                                                                        | Route of the work log page: ticked steps by day, with times, and a Resume button.                                                         |
+| `worklog.retentionDays`          | `60`                                                                                | Runs untouched this long are deleted, except a run with a work item that changed after its day was last exported.                         |
+| `incident.enabled`               | `true`                                                                              | Incident mode: `/incident` and `/note` commands, the navbar clock, the incident page and the after-action report (works without AI).      |
+| `incident.route`                 | `'/incident'`                                                                       | Route of the incident page (list, timeline, report). Add a navbar link to it, e.g. `{ to: '/incident', label: 'Incidents' }`.             |
+| `incident.retentionDays`         | `365`                                                                               | Deprecated and ignored: incidents, open or closed, are never deleted automatically. Accepted so existing configs keep validating.         |
+| `incident.logPageViews`          | `true`                                                                              | During an incident, log each docs page opened (once per page) to the timeline.                                                            |
+| `incident.exportReminderMinutes` | `30`                                                                                | While a SEV1/SEV2 incident is open, ask for a downloaded copy of its JSON this often. `0` turns it off.                                   |
+| `incident.aiDraft`               | `true`                                                                              | Offer **Draft with AI** for the after-action report narrative, using the chat model.                                                      |
+| `incident.personas`              | `[]`                                                                                | Change, remove or add incident team members. See [Incident team](#incident-team).                                                         |
+| `incident.milestones`            | `[]`                                                                                | Change, remove or add what the team owes during an incident (update cadence, deadlines). See [Milestones](#incident-milestones).          |
+| `index.includeRoutes`            | `[]`                                                                                | Route prefixes to index. Empty means all.                                                                                                 |
+| `index.excludeRoutes`            | `['/search','/chat','/worklog','/incident','**/tags','/blog/archive','/blog/page']` | Prefixes, or `**/segment` to match a path segment at any depth.                                                                           |
+| `index.contentSelector`          | `'article'`                                                                         | Main content selector in the built HTML.                                                                                                  |
+| `index.chunkChars`               | `1500`                                                                              | Target chunk size.                                                                                                                        |
+| `index.boost`                    | `[{ frontMatterKey: 'type', value: 'procedure', factor: 1.25 }]`                    | Ranking multipliers by front matter.                                                                                                      |
+| `procedure.frontMatterKey`       | `'type'`                                                                            | Front matter key that marks a procedure.                                                                                                  |
+| `procedure.value`                | `'procedure'`                                                                       | Value of that key.                                                                                                                        |
+| `procedure.includePattern`       | `^\s*include::\[([^\]]*)\]\(([^)\s]+)\)\s*$`                                        | Regex with two groups: (1) step title and (2) relative path.                                                                              |
+| `search.placeholder`             | `'Search docs or ask the agent…'`                                                   |                                                                                                                                           |
+| `search.pageRoute`               | `'/search'`                                                                         | Full search page route.                                                                                                                   |
+| `search.hotkeys`                 | `true`                                                                              | <kbd>/</kbd> focuses the search.                                                                                                          |
+| `search.navbarResults`           | `8`                                                                                 | Results shown in the dropdown.                                                                                                            |
+| `search.defaultAction`           | `'agent'`                                                                           | What <kbd>Enter</kbd> does when a key is saved: ask the agent, or open the top result. Without a key it always opens the top result.      |
+| `skills.dir`                     | `'ai-skills'`                                                                       | Folder of skill files, relative to the site directory.                                                                                    |
+| `skills.disableBuiltins`         | `false`                                                                             | `true`, or a list of built-in commands to drop.                                                                                           |
+| `embeddings.*`                   | disabled                                                                            | Reserved for Phase 2 (hybrid vector retrieval).                                                                                           |
 
 Search keys: <kbd>Enter</kbd> runs the highlighted option, <kbd>Ctrl/⌘ Enter</kbd> asks the agent, and <kbd>Shift Enter</kbd> opens all results.
+
+## Doc owners and reviews
+
+Each doc's owner is the first of: `owner` in its front matter (the key is `procedure.ownerKey`), the owner of the procedure it is a step of, then the site-wide `docsOwner`. The email to the process owner always has a recipient when `docsOwner` is set. Optional front matter:
+
+```yaml
+owner: runbooks@example.com
+lastReviewed: 2026-09-01 # YYYY-MM-DD
+reviewCadence: 90d # d = days, w = weeks, m = 30-day months, y = 365-day years
+```
+
+A review is overdue when `lastReviewed` plus `reviewCadence` is before the build date. After indexing, the build prints one info block listing docs that use the default owner, docs with no owner, overdue reviews, invalid values (ignored), and `include::` lines that did not resolve. None of these ever fails the build.
+
+Each indexed doc also records its source file, last commit (short hash, from `git log`; left out when git is unavailable), last update time and edit link. Turn on `showLastUpdateTime` and `editUrl` in the docs plugin to fill the last-updated time and the edit link. The owner email, notes and after-action report show "rev a1b2c3d, updated 2026-12-01".
 
 ## Work log export for Azure DevOps
 

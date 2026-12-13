@@ -90,6 +90,12 @@ jobs:
         run: node scripts/check-neutral-build.mjs examples/site/build
       - name: Validate the shipped example environment files
         run: node packages/docusaurus-plugin-ai-agent/lib/cli.js validate-env packages/docusaurus-plugin-ai-agent/schemas/examples/*.json e2e/env/ai-agent.env.json
+      - name: Validate the e2e services file (its one deliberately bad item must be caught)
+        run: |
+          if node packages/docusaurus-plugin-ai-agent/lib/cli.js validate-env e2e/env/ai-agent.services.json; then
+            echo "::error::validate-env accepted e2e/env/ai-agent.services.json, which has a deliberately bad item"
+            exit 1
+          fi
       - name: Smoke check (smoke.sh and smoke.ps1 against the preview server)
         env:
           AI_AGENT_SMOKE_KEY: mock-key # the mock LLM accepts any key but 'bad'; not a secret
