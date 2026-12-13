@@ -9,6 +9,7 @@ import { useWorklog, type WorklogApi } from '../../client/useWorklog.js';
 import { useDocsData } from '../../client/hooks.js';
 import { findPage } from '../../client/data.js';
 import { NOTE_KIND_LABEL, commandLabel, runNotes } from '../../client/annotations.js';
+import { siteStorage } from '../../client/siteStorage.js';
 import OwnerEmail from '../AiAgent/OwnerEmail.js';
 import {
   dayExport,
@@ -93,11 +94,7 @@ function InProgress({ runs, onResume }: { runs: Run[]; onResume: (r: Run) => voi
 }
 
 function localStore(): Storage | undefined {
-  try {
-    return localStorage;
-  } catch {
-    return undefined;
-  }
+  return siteStorage();
 }
 
 function download(name: string, text: string) {

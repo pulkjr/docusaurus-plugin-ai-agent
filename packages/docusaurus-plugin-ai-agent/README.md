@@ -35,10 +35,10 @@ navbar: {
 | `chatHistory.retentionDays` | `14`                                                                                | Chats untouched this long are deleted.                                                                                               |
 | `worklog.enabled`           | `true`                                                                              | Step tracker beside the agent icon (works without AI) and the work log page.                                                         |
 | `worklog.route`             | `'/worklog'`                                                                        | Route of the work log page: ticked steps by day, with times, and a Resume button.                                                    |
-| `worklog.retentionDays`     | `60`                                                                                | Runs untouched this long are deleted.                                                                                                |
+| `worklog.retentionDays`     | `60`                                                                                | Runs untouched this long are deleted, except a run with a work item that changed after its day was last exported.                    |
 | `incident.enabled`          | `true`                                                                              | Incident mode: `/incident` and `/note` commands, the navbar clock, the incident page and the after-action report (works without AI). |
 | `incident.route`            | `'/incident'`                                                                       | Route of the incident page (list, timeline, report). Add a navbar link to it, e.g. `{ to: '/incident', label: 'Incidents' }`.        |
-| `incident.retentionDays`    | `365`                                                                               | Closed incidents untouched this long are deleted. Open incidents are never deleted automatically.                                    |
+| `incident.retentionDays`    | `365`                                                                               | Deprecated and ignored: incidents, open or closed, are never deleted automatically. Accepted so existing configs keep validating.    |
 | `incident.logPageViews`     | `true`                                                                              | During an incident, log each docs page opened (once per page) to the timeline.                                                       |
 | `incident.aiDraft`          | `true`                                                                              | Offer **Draft with AI** for the after-action report narrative, using the chat model.                                                 |
 | `incident.personas`         | `[]`                                                                                | Change, remove or add incident team members. See [Incident team](#incident-team).                                                    |
@@ -214,6 +214,14 @@ Roll back "{{procedure.title}}" from step {{procedure.currentStep}}/{{procedure.
 ```
 
 Placeholders: `page.title`, `page.url`, `page.section`, `procedure.title`, `procedure.url`, `procedure.currentStep`, `procedure.totalSteps`, `selection`, `input`, and `args.<name>`. The build fails on unknown tools, unknown placeholders, undeclared arguments, or duplicate commands. To validate without building, run `docusaurus ai-agent:validate`.
+
+## Browser storage
+
+Everything the plugin keeps (API key, chats, work-log runs, incidents, settings) is in the browser's `localStorage`, apart from chats when `chatHistory.storage` is `'session'`. Nothing is sent to a server.
+
+- **Per site.** Keys are prefixed with the site's `baseUrl`, e.g. `ai-agent@/ops/:run:<id>`, so two sites served from one origin never see each other's data. Keys from versions before this prefix are moved, once, to the first site that loads after the upgrade.
+- **Versioned.** Each stored run, chat and incident has a schema version `v` (missing means 0). Schemas only gain fields. A record written by a newer version still loads, and saving it keeps its `v` and every field this version doesn't know.
+- **Never silently deleted.** A record that can't be read is moved aside to `ai-agent@<baseUrl>:quarantine:…` with its original text, not deleted. Incidents, open or closed, are never deleted automatically. A run tied to a work item is kept past `worklog.retentionDays` until its day has been exported after its last change.
 
 ## Swizzling
 

@@ -10,6 +10,7 @@ import type { ApiError } from './llm/errors.js';
 import type { ChatMessage } from './llm/types.js';
 import { findPage, findProcedure, normalizePath, type DocsData } from './data.js';
 import type { ChatHistoryOptions } from '../shared/types.js';
+import { readRecord, siteStorage, stamp, type Versioned } from './siteStorage.js';
 
 export interface ToolActivity {
   id: string;
@@ -39,7 +40,10 @@ export interface Place {
   procedure?: { url: string; title: string; step: number; total: number };
 }
 
-export interface Chat {
+/** Stored schema version of a chat. Bump it, and add a fixture, when a field is added. */
+export const CHAT_VERSION = 1;
+
+export interface Chat extends Versioned {
   id: string;
   title: string;
   /** `auto` titles follow the first message; `user` titles are never replaced. */
@@ -135,16 +139,21 @@ export function relativeTime(ts: number, now = Date.now()): string {
   return d === 1 ? 'yesterday' : `${d} days ago`;
 }
 
-function parseChat(raw: string | null): Chat | undefined {
-  if (!raw) return undefined;
-  try {
-    const c = JSON.parse(raw) as Chat;
-    if (!c || typeof c.id !== 'string' || !Array.isArray(c.messages)) return undefined;
-    // Never restore half-finished turns.
-    return { ...c, messages: c.messages.map((m) => ({ ...m, pending: false })) };
-  } catch {
-    return undefined;
-  }
+function isChat(v: unknown): v is Chat {
+  const c = v as Chat;
+  return !!c && typeof c.id === 'string' && Array.isArray(c.messages);
+}
+
+/** Read a stored chat; an unreadable one is quarantined. */
+function readChat(s: Storage | undefined, key: string): Chat | undefined {
+  const c = readRecord(s, key, isChat);
+  if (!c) return undefined;
+  // Never restore half-finished turns.
+  return {
+    ...c,
+    exchanges: Array.isArray(c.exchanges) ? c.exchanges : [],
+    messages: c.messages.map((m) => ({ ...m, pending: false })),
+  };
 }
 
 export interface ChatStorage {
@@ -166,14 +175,14 @@ export function createChatStorage(
 ): ChatStorage {
   const get = (): Storage | undefined => {
     try {
-      return stores.chats ?? (opts.storage === 'session' ? sessionStorage : localStorage);
+      return stores.chats ?? siteStorage(opts.storage === 'session' ? 'session' : 'local');
     } catch {
       return undefined;
     }
   };
   const tab = (): Storage | undefined => {
     try {
-      return stores.tab ?? sessionStorage;
+      return stores.tab ?? siteStorage('session');
     } catch {
       return undefined;
     }
@@ -195,8 +204,9 @@ export function createChatStorage(
       const cutoff = now() - opts.retentionDays * DAY;
       const chats: Chat[] = [];
       for (const k of keys(s)) {
-        const c = parseChat(s.getItem(k));
-        if (!c || c.updatedAt < cutoff) s.removeItem(k);
+        const c = readChat(s, k);
+        if (!c) continue; // quarantined
+        if (c.updatedAt < cutoff) s.removeItem(k);
         else chats.push(c);
       }
       chats.sort(byRecent);
@@ -204,13 +214,13 @@ export function createChatStorage(
       return chats;
     },
     load(id) {
-      return parseChat(get()?.getItem(CHAT_PREFIX + id) ?? null);
+      return readChat(get(), CHAT_PREFIX + id);
     },
     save(chat) {
       const s = get();
       if (!s || isBlank(chat)) return;
       const trimmed: Chat = {
-        ...chat,
+        ...stamp(chat, CHAT_VERSION),
         messages: chat.messages.slice(-MAX_MESSAGES),
         exchanges: chat.exchanges.slice(-MAX_EXCHANGES),
       };

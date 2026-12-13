@@ -4,6 +4,7 @@
  * navbar dropdown share one source of truth.
  */
 import type { MilestoneDue } from './milestoneRules.js';
+import { siteStorage } from './siteStorage.js';
 
 export const NOTIFY_KEY = 'ai-agent:milestoneNotify';
 const FIRED_KEY = 'ai-agent:milestoneFired';
@@ -19,7 +20,7 @@ export function notifySupport(): NotifySupport {
 
 export function notifyEnabled(): boolean {
   try {
-    return localStorage.getItem(NOTIFY_KEY) === '1' && notifySupport() === 'granted';
+    return siteStorage()?.getItem(NOTIFY_KEY) === '1' && notifySupport() === 'granted';
   } catch {
     return false;
   }
@@ -29,13 +30,13 @@ export function notifyEnabled(): boolean {
 export async function setNotify(on: boolean): Promise<NotifySupport> {
   try {
     if (!on) {
-      localStorage.setItem(NOTIFY_KEY, '0');
+      siteStorage()?.setItem(NOTIFY_KEY, '0');
       return notifySupport();
     }
     let s = notifySupport();
     if (s === 'unsupported' || s === 'denied') return s;
     if (s === 'default') s = await Notification.requestPermission();
-    localStorage.setItem(NOTIFY_KEY, s === 'granted' ? '1' : '0');
+    siteStorage()?.setItem(NOTIFY_KEY, s === 'granted' ? '1' : '0');
     return s;
   } catch {
     return notifySupport();
@@ -56,7 +57,8 @@ export function firstTime(incidentId: string, d: MilestoneDue, store?: Storage):
   if (firedHere.has(key)) return false;
   firedHere.add(key);
   try {
-    const ls = store ?? localStorage;
+    const ls = store ?? siteStorage();
+    if (!ls) return true;
     const fired: string[] = JSON.parse(ls.getItem(FIRED_KEY) ?? '[]');
     if (fired.includes(key)) return false;
     ls.setItem(FIRED_KEY, JSON.stringify([...fired, key].slice(-200)));

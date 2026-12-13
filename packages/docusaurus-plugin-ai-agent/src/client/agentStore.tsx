@@ -47,6 +47,7 @@ import { incidents } from './useIncidents.js';
 import { incidentContext } from './incidentReport.js';
 import { MAX_AGENT_ANSWER, setFields } from './incident.js';
 import { AGENT_TOOL_NAMES, type Skill } from '../shared/types.js';
+import { onSiteStorage } from './siteStorage.js';
 
 export type { Chat, Place, ToolActivity, UiMessage } from './chats.js';
 
@@ -218,11 +219,11 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   // Another tab changed or deleted a chat: refresh our copy unless we are writing to it.
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (!e.key?.startsWith(CHAT_PREFIX)) return;
-      const id = e.key.slice(CHAT_PREFIX.length);
+    return onSiteStorage((key) => {
+      if (!key?.startsWith(CHAT_PREFIX)) return;
+      const id = key.slice(CHAT_PREFIX.length);
       if (aborts.current.has(id)) return;
-      const fresh = e.newValue ? storage.load(id) : undefined;
+      const fresh = storage.load(id);
       setState((s) => {
         const chats = { ...s.chats };
         if (fresh) chats[id] = fresh;
@@ -230,9 +231,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         else return s;
         return { ...s, chats };
       });
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    });
   }, [storage]);
 
   // Walking through a procedure moves the active chat's bookmark with you,

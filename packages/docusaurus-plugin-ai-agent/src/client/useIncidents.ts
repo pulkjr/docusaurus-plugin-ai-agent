@@ -20,6 +20,7 @@ import {
 } from './incident.js';
 import { milestoneRulesOf, resolveMilestoneRules, type MilestoneRule } from './milestoneRules.js';
 import type { IncidentOptions } from '../shared/types.js';
+import { onSiteStorage, siteStorage } from './siteStorage.js';
 
 /**
  * One incident store per page load, shared by the navbar clock, the agent
@@ -56,27 +57,18 @@ function reload(s: IncidentStorage) {
 }
 
 /** Set up storage once (browser only). Safe to call repeatedly. */
-export function initIncidents(
-  opts: Pick<IncidentOptions, 'retentionDays'> & Partial<Pick<IncidentOptions, 'milestones'>>,
-): void {
+export function initIncidents(opts: Partial<Pick<IncidentOptions, 'milestones'>>): void {
   if (storage || typeof window === 'undefined') return;
-  const { retentionDays } = opts;
   siteRules = resolveMilestoneRules(opts.milestones);
-  let ls: Storage | undefined;
-  try {
-    ls = localStorage;
-  } catch {
-    ls = undefined;
-  }
-  const s = createIncidentStorage(ls, { retentionDays });
+  const s = createIncidentStorage(siteStorage());
   storage = s;
   reload(s);
-  window.addEventListener('storage', (e) => {
+  onSiteStorage((k) => {
     if (
-      e.key === null ||
-      e.key.startsWith(INCIDENT_PREFIX) ||
-      e.key === ACTIVE_INCIDENT_KEY ||
-      e.key === ACTOR_KEY
+      k === null ||
+      k.startsWith(INCIDENT_PREFIX) ||
+      k === ACTIVE_INCIDENT_KEY ||
+      k === ACTOR_KEY
     ) {
       reload(s);
     }

@@ -1,0 +1,33 @@
+{
+  "id": "fixture-chat",
+  "title": "Restart vpxd",
+  "titleSource": "auto",
+  "createdAt": 1793714400000,
+  "updatedAt": 1793714400000,
+  "messages": [
+    {
+      "id": "m1",
+      "role": "user",
+      "content": "how do I restart vpxd?"
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "content": "Use service-control."
+    }
+  ],
+  "exchanges": [
+    {
+      "messages": [
+        {
+          "role": "user",
+          "content": "how do I restart vpxd?"
+        },
+        {
+          "role": "assistant",
+          "content": "Use service-control."
+        }
+      ]
+    }
+  ]
+}

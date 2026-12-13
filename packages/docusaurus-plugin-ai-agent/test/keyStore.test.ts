@@ -8,7 +8,8 @@ describe('keyStore', () => {
     const unsub = keyStore.subscribe(cb);
     keyStore.setKey('  sk-abc  ');
     expect(keyStore.getKey()).toBe('sk-abc');
-    expect(localStorage.getItem('ai-agent:apiKey')).toBe('sk-abc');
+    expect(localStorage.getItem('ai-agent@/:apiKey')).toBe('sk-abc');
+    expect(localStorage.getItem('ai-agent:apiKey')).toBeNull();
     vi.setSystemTime(Date.now() + 1000 * 60 * 60 * 24 * 30); // 30 days later
     expect(keyStore.getKey()).toBe('sk-abc');
     vi.useRealTimers();

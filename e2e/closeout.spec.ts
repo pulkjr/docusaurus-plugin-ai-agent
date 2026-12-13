@@ -5,8 +5,8 @@ const STEP = '/docs/procedures/patch-esxi-host/prechecks';
 async function setup(page: Page, path = '/incident') {
   await page.goto(path);
   await page.evaluate(() => {
-    localStorage.setItem('ai-agent:onboardingDismissed', '1');
-    localStorage.setItem('ai-agent:actor', 'Ana');
+    localStorage.setItem('ai-agent@/:onboardingDismissed', '1');
+    localStorage.setItem('ai-agent@/:actor', 'Ana');
   });
   await page.reload();
   const skip = page.getByRole('button', { name: 'Continue without AI' });

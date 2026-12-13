@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { listQuarantined } from '../src/client/siteStorage.js';
 import {
   addAction,
   addEscalation,
@@ -242,19 +243,21 @@ describe('incident record', () => {
 });
 
 describe('incident storage', () => {
-  it('keeps open incidents forever and expires closed ones', () => {
+  it('never deletes an incident, open or closed, and quarantines unreadable ones', () => {
     const ls = new MemStorage();
-    const now = T0 + 400 * 86_400_000;
-    const s = createIncidentStorage(ls, { retentionDays: 365 }, () => now);
+    const s = createIncidentStorage(ls);
     const open = sample();
     const closed = closeIncident(sample(), 'Ana', T0);
     expect(s.save(open)).toBe(true);
     s.save(closed);
     ls.setItem(INCIDENT_PREFIX + 'junk', '{not json');
     const all = s.loadAll();
-    expect(all.map((i) => i.id)).toEqual([open.id]);
-    // Unreadable records are left alone, never destroyed.
-    expect(ls.getItem(INCIDENT_PREFIX + 'junk')).toBe('{not json');
+    expect(all.map((i) => i.id).sort()).toEqual([open.id, closed.id].sort());
+    // Unreadable records are moved aside, never destroyed.
+    expect(ls.getItem(INCIDENT_PREFIX + 'junk')).toBeNull();
+    expect(listQuarantined(ls)).toMatchObject([
+      { key: INCIDENT_PREFIX + 'junk', reason: 'not JSON', raw: '{not json' },
+    ]);
     s.setActiveId(open.id);
     expect(s.getActiveId()).toBe(open.id);
     s.setActor('  Ana  ');
@@ -266,8 +269,8 @@ describe('incident storage', () => {
     ls.setItem = () => {
       throw new Error('QuotaExceededError');
     };
-    expect(createIncidentStorage(ls, { retentionDays: 365 }).save(sample())).toBe(false);
-    expect(createIncidentStorage(undefined, { retentionDays: 365 }).save(sample())).toBe(false);
+    expect(createIncidentStorage(ls).save(sample())).toBe(false);
+    expect(createIncidentStorage(undefined).save(sample())).toBe(false);
   });
 });
 

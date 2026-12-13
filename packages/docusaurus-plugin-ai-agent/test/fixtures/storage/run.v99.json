@@ -1,0 +1,42 @@
+{
+  "id": "fixture-run",
+  "procedureUrl": "/restart-vcenter-services",
+  "procedureTitle": "Restart vCenter services",
+  "label": "vc01",
+  "steps": [
+    {
+      "title": "Check",
+      "url": "/a"
+    },
+    {
+      "title": "Restart",
+      "url": "/b"
+    }
+  ],
+  "done": {
+    "1": 1793714460000
+  },
+  "startedAt": 1793714400000,
+  "updatedAt": 1793714490000,
+  "workItemId": 1234,
+  "notes": [
+    {
+      "kind": "note",
+      "text": "vpxd was stopped",
+      "pageUrl": "/a",
+      "pageTitle": "Check",
+      "anchor": {
+        "headingId": "check"
+      },
+      "stepN": 1,
+      "by": "Ana",
+      "id": "mxm0outm-0wk0w",
+      "at": 1793714490000
+    }
+  ],
+  "v": 99,
+  "futureField": {
+    "addedIn": 99,
+    "note": "a field this version does not know"
+  }
+}

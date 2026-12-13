@@ -16,6 +16,8 @@ import {
 } from './worklog.js';
 import type { DocPage } from '../shared/types.js';
 import { incidents } from './useIncidents.js';
+import { getExportedAt, localDate } from './adoExport.js';
+import { onSiteStorage, siteStorage } from './siteStorage.js';
 import { addRunNote, updateRunNote, type RunNote } from './annotations.js';
 
 /**
@@ -39,17 +41,16 @@ function emit(next: Snapshot) {
 
 function init(retentionDays: number): RunStorage {
   if (storage) return storage;
-  let ls: Storage | undefined;
-  try {
-    ls = localStorage;
-  } catch {
-    ls = undefined;
-  }
-  const s = createRunStorage(ls, { retentionDays });
+  const ls = siteStorage();
+  const s = createRunStorage(ls, {
+    retentionDays,
+    // A run tied to a work item is kept past retention until its day is exported after its last change.
+    isExported: (r) => (getExportedAt(ls, localDate(r.updatedAt)) ?? 0) >= r.updatedAt,
+  });
   storage = s;
   snapshot = { runs: s.loadAll(), current: {} };
-  window.addEventListener('storage', (e) => {
-    if (e.key?.startsWith(RUN_PREFIX) || e.key?.startsWith(CURRENT_PREFIX) || e.key === null) {
+  onSiteStorage((k) => {
+    if (k === null || k.startsWith(RUN_PREFIX) || k.startsWith(CURRENT_PREFIX)) {
       emit({ runs: s.loadAll(), current: {} });
     }
   });

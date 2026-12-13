@@ -45,9 +45,9 @@ async function audit(
 async function prime(page: Page, path: string, { key = false } = {}) {
   await page.goto(path);
   await page.evaluate((withKey) => {
-    localStorage.setItem('ai-agent:onboardingDismissed', '1');
-    localStorage.setItem('ai-agent:actor', 'Ana');
-    if (withKey) localStorage.setItem('ai-agent:apiKey', 'test-key');
+    localStorage.setItem('ai-agent@/:onboardingDismissed', '1');
+    localStorage.setItem('ai-agent@/:actor', 'Ana');
+    if (withKey) localStorage.setItem('ai-agent@/:apiKey', 'test-key');
   }, key);
   await page.reload();
 }

@@ -1,0 +1,72 @@
+{
+  "id": "fixture-incident",
+  "ref": "INC-20261103-1400",
+  "title": "vCenter down",
+  "severity": "SEV1",
+  "services": "",
+  "impact": "",
+  "roles": {
+    "ic": "Ana"
+  },
+  "milestones": {
+    "impactStart": 1793713800000,
+    "detected": 1793713800000,
+    "declared": 1793714400000
+  },
+  "entries": [
+    {
+      "id": "mxm0outl-1sg7q",
+      "at": 1793714400000,
+      "recordedAt": 1793714400000,
+      "actor": "Ana",
+      "category": "triage",
+      "source": "system",
+      "text": "Incident declared (SEV1), Ana is incident commander."
+    },
+    {
+      "id": "mxm0outl-2vipu",
+      "at": 1793713800000,
+      "recordedAt": 1793714400000,
+      "actor": "Ana",
+      "category": "detection",
+      "source": "human",
+      "text": "vSphere client 503"
+    },
+    {
+      "id": "mxm0outl-3yp7c",
+      "at": 1793714940000,
+      "recordedAt": 1793714940000,
+      "actor": "Ana",
+      "category": "mitigation",
+      "source": "human",
+      "text": "Restarted vpxd",
+      "detail": "service-control --start vpxd\nOK"
+    },
+    {
+      "id": "mxm0outm-4it97",
+      "at": 1793718000000,
+      "recordedAt": 1793718000000,
+      "actor": "Ana",
+      "category": "resolution",
+      "source": "system",
+      "text": "Incident closed; after-action report complete."
+    }
+  ],
+  "actions": [],
+  "escalations": [],
+  "review": {
+    "draft": ""
+  },
+  "createdAt": 1793714400000,
+  "updatedAt": 1793718000000,
+  "closedAt": 1793718000000,
+  "closedBy": "Ana",
+  "closure": {
+    "kind": "complete"
+  },
+  "v": 99,
+  "futureField": {
+    "addedIn": 99,
+    "note": "a field this version does not know"
+  }
+}

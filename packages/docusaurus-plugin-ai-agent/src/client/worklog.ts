@@ -8,13 +8,20 @@
  * Storage layout (always localStorage: a time record must outlive the tab):
  *   ai-agent:run:<id>             one run, so two tabs never overwrite each other
  *   ai-agent:currentRun:<procUrl> the run the tracker shows for that procedure
+ * (scoped to the site by siteStorage). Runs older than retentionDays are
+ * removed, except a change-tagged run that changed after it was last exported.
+ * A run that cannot be read is quarantined, never deleted.
  * Pure functions + a small external store; React binds in via useSyncExternalStore.
  */
 import { normalizePath } from './data.js';
 import type { ProcedureStep, WorklogOptions } from '../shared/types.js';
 import type { RunNote } from './annotations.js';
+import { readRecord, stamp, type Versioned } from './siteStorage.js';
 
-export interface Run {
+/** Stored schema version of a run. Bump it, and add a fixture, when a field is added. */
+export const RUN_VERSION = 1;
+
+export interface Run extends Versioned {
   id: string;
   procedureUrl: string;
   procedureTitle: string;
@@ -228,6 +235,10 @@ export interface RunStorage {
   setCurrent(procUrl: string, id: string | null): void;
 }
 
+/** Tied to a work item or change ticket: a record someone may need later. */
+export const isChangeTagged = (r: Run): boolean =>
+  r.workItemId !== undefined || (r as { change?: unknown }).change !== undefined;
+
 function isRun(v: unknown): v is Run {
   const r = v as Run;
   return (
@@ -235,23 +246,22 @@ function isRun(v: unknown): v is Run {
     typeof r.id === 'string' &&
     typeof r.procedureUrl === 'string' &&
     Array.isArray(r.steps) &&
-    typeof r.done === 'object'
+    typeof r.done === 'object' &&
+    r.done !== null
   );
 }
 
 export function createRunStorage(
   store: Storage | undefined,
-  opts: Pick<WorklogOptions, 'retentionDays'>,
+  opts: Pick<WorklogOptions, 'retentionDays'> & {
+    /** True when the run was exported after its last change (default: never). */
+    isExported?: (run: Run) => boolean;
+  },
   now = () => Date.now(),
 ): RunStorage {
-  const read = (key: string): Run | undefined => {
-    try {
-      const v: unknown = JSON.parse(store?.getItem(key) ?? 'null');
-      return isRun(v) ? v : undefined;
-    } catch {
-      return undefined;
-    }
-  };
+  const read = (key: string): Run | undefined => readRecord(store, key, isRun);
+  const expired = (r: Run, cutoff: number) =>
+    r.updatedAt < cutoff && !(isChangeTagged(r) && !(opts.isExported?.(r) ?? false));
   const set = (key: string, value: string | null) => {
     try {
       if (value === null) store?.removeItem(key);
@@ -280,13 +290,14 @@ export function createRunStorage(
       for (const k of keys()) {
         if (!k.startsWith(RUN_PREFIX)) continue;
         const r = read(k);
-        if (!r || r.updatedAt < cutoff) set(k, null);
+        if (!r) continue; // quarantined
+        if (expired(r, cutoff)) set(k, null);
         else runs.push(r);
       }
       return runs.sort((a, b) => b.updatedAt - a.updatedAt);
     },
     load: (id) => read(RUN_PREFIX + id),
-    save: (run) => set(RUN_PREFIX + run.id, JSON.stringify(run)),
+    save: (run) => set(RUN_PREFIX + run.id, JSON.stringify(stamp(run, RUN_VERSION))),
     remove: (id) => set(RUN_PREFIX + id, null),
     getCurrent(procUrl) {
       try {

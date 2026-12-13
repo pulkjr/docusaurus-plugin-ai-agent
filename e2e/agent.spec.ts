@@ -94,7 +94,7 @@ test.describe('onboarding and key handling', () => {
     await panel.getByLabel('Message the docs agent').press('Enter');
     const banner = panel.getByRole('alert');
     await expect(banner).toContainText('Your API key is locked');
-    expect(await page.evaluate(() => localStorage.getItem('ai-agent:apiKey'))).toBe(key);
+    expect(await page.evaluate(() => localStorage.getItem('ai-agent@/:apiKey'))).toBe(key);
 
     await page.request.post(`${MOCK}/__mock/unlock?key=${key}`);
     await banner.getByRole('button', { name: 'Retry' }).click();
@@ -106,7 +106,7 @@ test.describe('onboarding and key handling', () => {
 test.describe('chat page, skills and procedures', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.evaluate(() => localStorage.setItem('ai-agent:apiKey', 'test-key'));
+    await page.evaluate(() => localStorage.setItem('ai-agent@/:apiKey', 'test-key'));
   });
 
   test('model picker lists /models and the chosen model is used', async ({ page }) => {
@@ -185,7 +185,7 @@ test.describe('chat page, skills and procedures', () => {
 test.describe('multiple chats', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.evaluate(() => localStorage.setItem('ai-agent:apiKey', 'test-key'));
+    await page.evaluate(() => localStorage.setItem('ai-agent@/:apiKey', 'test-key'));
   });
 
   test('switch to an outage chat and back to the procedure step', async ({ page }) => {
@@ -270,7 +270,7 @@ test.describe('multiple chats', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('New chat');
     expect(
       await page.evaluate(() =>
-        Object.keys(localStorage).filter((k) => k.startsWith('ai-agent:chat:')),
+        Object.keys(localStorage).filter((k) => k.startsWith('ai-agent@/:chat:')),
       ),
     ).toEqual([]);
   });
@@ -318,8 +318,8 @@ test.describe('incident mode', () => {
   test('triage → declare → timeline → after-action report → close', async ({ page }) => {
     await page.goto('/docs/runbooks/vcenter/restart-vcenter-services');
     await page.evaluate(() => {
-      localStorage.setItem('ai-agent:apiKey', 'test-key');
-      localStorage.setItem('ai-agent:actor', 'Ana');
+      localStorage.setItem('ai-agent@/:apiKey', 'test-key');
+      localStorage.setItem('ai-agent@/:actor', 'Ana');
     });
     await page.reload();
 
@@ -456,8 +456,8 @@ test.describe('incident mode', () => {
   test('team tab: coach, briefed SME and comms lead answer from the incident', async ({ page }) => {
     await page.goto('/incident');
     await page.evaluate(() => {
-      localStorage.setItem('ai-agent:apiKey', 'test-key');
-      localStorage.setItem('ai-agent:actor', 'Ana');
+      localStorage.setItem('ai-agent@/:apiKey', 'test-key');
+      localStorage.setItem('ai-agent@/:actor', 'Ana');
     });
     await page.reload();
     await page.getByLabel('Title').fill('Datastore offline');
@@ -514,7 +514,7 @@ test.describe('incident mode', () => {
   }) => {
     await page.clock.install({ time: new Date('2026-12-12T14:00:00Z') });
     await page.goto('/incident');
-    await page.evaluate(() => localStorage.setItem('ai-agent:actor', 'Ana'));
+    await page.evaluate(() => localStorage.setItem('ai-agent@/:actor', 'Ana'));
     await page.reload();
     await dismissOnboarding(page);
     await page.getByLabel('Title').fill('Array failover');

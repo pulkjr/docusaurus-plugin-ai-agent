@@ -10,13 +10,18 @@
  * Entries are never deleted. Edits keep the earlier text; "strike" marks an
  * entry as wrong but keeps it, so the timeline stays an honest record.
  *
- * Storage (always localStorage, never auto-deleted while open):
+ * Storage (always localStorage, scoped to the site by siteStorage, never
+ * deleted automatically, open or closed: a closed incident is the record):
  *   ai-agent:incident:<id>     one incident, so two tabs never overwrite each other
  *   ai-agent:activeIncident    the incident this browser is in "incident mode" for
+ * An incident that cannot be read is quarantined, never deleted.
  * Pure functions + a thin Storage wrapper: no React, easy to test.
  */
-import type { IncidentOptions } from '../shared/types.js';
 import type { MilestoneRule } from './milestoneRules.js';
+import { readRecord, stamp, type Versioned } from './siteStorage.js';
+
+/** Stored schema version of an incident. Bump it, and add a fixture, when a field is added. */
+export const INCIDENT_VERSION = 1;
 
 export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
 export const SEVERITIES: readonly Severity[] = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
@@ -191,7 +196,7 @@ export interface Escalation {
   outcome?: string;
 }
 
-export interface Incident {
+export interface Incident extends Versioned {
   id: string;
   /** Human-friendly reference, e.g. INC-20261212-1432. */
   ref: string;
@@ -1176,11 +1181,7 @@ function isIncident(v: unknown): v is Incident {
   );
 }
 
-export function createIncidentStorage(
-  store: Storage | undefined,
-  opts: Pick<IncidentOptions, 'retentionDays'>,
-  now = () => Date.now(),
-): IncidentStorage {
+export function createIncidentStorage(store: Storage | undefined): IncidentStorage {
   const get = (k: string) => {
     try {
       return store?.getItem(k) ?? null;
@@ -1197,14 +1198,7 @@ export function createIncidentStorage(
       return false;
     }
   };
-  const read = (k: string): Incident | undefined => {
-    try {
-      const v: unknown = JSON.parse(get(k) ?? 'null');
-      return isIncident(v) ? v : undefined;
-    } catch {
-      return undefined;
-    }
-  };
+  const read = (k: string): Incident | undefined => readRecord(store, k, isIncident);
   const keys = () => {
     const out: string[] = [];
     try {
@@ -1220,19 +1214,15 @@ export function createIncidentStorage(
 
   return {
     loadAll() {
-      const cutoff = now() - opts.retentionDays * DAY;
       const out: Incident[] = [];
       for (const k of keys()) {
         const inc = read(k);
-        if (!inc) continue; // unreadable: leave it alone, never destroy incident data
-        // Only closed incidents expire; an open one is kept however old it is.
-        if (inc.closedAt && inc.updatedAt < cutoff) set(k, null);
-        else out.push(inc);
+        if (inc) out.push(inc); // an unreadable one was quarantined, not deleted
       }
       return out.sort((a, b) => b.createdAt - a.createdAt);
     },
     load: (id) => read(INCIDENT_PREFIX + id),
-    save: (inc) => set(INCIDENT_PREFIX + inc.id, JSON.stringify(inc)),
+    save: (inc) => set(INCIDENT_PREFIX + inc.id, JSON.stringify(stamp(inc, INCIDENT_VERSION))),
     remove: (id) => void set(INCIDENT_PREFIX + id, null),
     getActiveId: () => get(ACTIVE_INCIDENT_KEY),
     setActiveId: (id) => void set(ACTIVE_INCIDENT_KEY, id),

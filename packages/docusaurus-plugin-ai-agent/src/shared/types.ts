@@ -185,7 +185,7 @@ export interface ClientConfig {
 export interface IncidentOptions {
   /** Incident mode: timeline, navbar clock, after-action report page. */
   enabled: boolean;
-  /** Closed incidents untouched for this many days are deleted. Open ones are always kept. */
+  /** @deprecated Ignored: incidents are never deleted automatically (plan A3). Still accepted so existing configs validate. */
   retentionDays: number;
   /** Log each docs page opened during an incident (once per page) to its timeline. */
   logPageViews: boolean;
@@ -278,7 +278,7 @@ export interface PersonaOption {
 export interface WorklogOptions {
   /** Show the step tracker in the navbar and the work log page. */
   enabled: boolean;
-  /** Runs untouched for this many days are deleted. */
+  /** Runs untouched for this many days are deleted, except a run tied to a work item or change that changed after its last export. */
   retentionDays: number;
 }
 

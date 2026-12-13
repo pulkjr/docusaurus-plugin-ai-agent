@@ -61,7 +61,10 @@ export default function pluginAiAgent(
     getThemePath: () => fileURLToPath(new URL('./theme', import.meta.url)),
     getTypeScriptThemePath: () => fileURLToPath(new URL('../src/theme', import.meta.url)),
     getPathsToWatch: () => [path.join(skillsDir, '**/*.{md,mdx}')],
-    getClientModules: () => [fileURLToPath(new URL('./client/styles.css', import.meta.url))],
+    getClientModules: () => [
+      fileURLToPath(new URL('./client/siteInit.js', import.meta.url)),
+      fileURLToPath(new URL('./client/styles.css', import.meta.url)),
+    ],
 
     async loadContent() {
       try {

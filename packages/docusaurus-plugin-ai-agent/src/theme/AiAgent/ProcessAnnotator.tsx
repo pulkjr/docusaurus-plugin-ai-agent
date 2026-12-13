@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { useLocation } from '@docusaurus/router';
 import { useAiConfig } from '../../client/config.js';
+import { siteStorage } from '../../client/siteStorage.js';
 import { useCurrentPage } from '../../client/hooks.js';
 import { incidents, useIncidents } from '../../client/useIncidents.js';
 import { useWorklog } from '../../client/useWorklog.js';
@@ -83,7 +84,7 @@ function slotKey(p: ReturnType<typeof place>): string {
 
 function readShow(): boolean {
   try {
-    return localStorage.getItem(SHOW_KEY) !== '0';
+    return siteStorage()?.getItem(SHOW_KEY) !== '0';
   } catch {
     return true;
   }
@@ -165,7 +166,7 @@ export default function ProcessAnnotator(): React.JSX.Element | null {
   const toggleShow = useCallback(() => {
     setShow((v) => {
       try {
-        localStorage.setItem(SHOW_KEY, v ? '0' : '1');
+        siteStorage()?.setItem(SHOW_KEY, v ? '0' : '1');
       } catch {
         /* ignore */
       }

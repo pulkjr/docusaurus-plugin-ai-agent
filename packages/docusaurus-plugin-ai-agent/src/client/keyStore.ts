@@ -1,20 +1,17 @@
 /**
  * Browser-side persistence for the user's API key, selected model and
  * onboarding state. The key does NOT expire: it stays until the user clears
- * site data or explicitly chooses "Forget key".
+ * site data or explicitly chooses "Forget key". Keys are scoped to the site
+ * (siteStorage), so two sites on one origin never share a key.
  */
+import { onSiteStorage, siteStorage } from './siteStorage.js';
+
 const KEY = 'ai-agent:apiKey';
 const MODEL = 'ai-agent:model';
 const ONBOARDED = 'ai-agent:onboardingDismissed';
 const EVENT = 'ai-agent:storage';
 
-function storage(): Storage | undefined {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : undefined;
-  } catch {
-    return undefined; // e.g. storage disabled by policy
-  }
-}
+const storage = (): Storage | undefined => siteStorage('local');
 
 function set(name: string, value: string | null) {
   const s = storage();
@@ -35,13 +32,10 @@ export const keyStore = {
   dismissOnboarding: () => set(ONBOARDED, '1'),
   subscribe(cb: () => void): () => void {
     if (typeof window === 'undefined') return () => {};
-    const onStorage = (e: StorageEvent) => {
-      if (!e.key || e.key.startsWith('ai-agent:')) cb();
-    };
-    window.addEventListener('storage', onStorage); // other tabs
+    const off = onSiteStorage(() => cb()); // other tabs
     window.addEventListener(EVENT, cb); // this tab
     return () => {
-      window.removeEventListener('storage', onStorage);
+      off();
       window.removeEventListener(EVENT, cb);
     };
   },
