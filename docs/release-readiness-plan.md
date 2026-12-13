@@ -284,6 +284,19 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 - `e2e/narrow.spec.ts` (15 tests) runs at 360, 768 and 960px: it reaches the agent, the incident and the tracker, and checks `scrollWidth <= innerWidth` on the main routes, the panels, the dialogs and the banners. The axe suite adds 4 states at **360px only** (the mobile menu, the agent panel with long code and a table, the incident, the tracker), in light and dark.
 - Counts: 506 unit, 89 e2e, 58 a11y.
 
+**Workstream C QA (2026-12-13): done.** An Opus review of `e572005..5058888` found no blockers, 1 major issue, 7 minor ones and some nits. They were fixed in `fa9f530` and re-verified, and the follow-ups went into `233e7b2`. C2 is now fully met: axe runs the narrow states at 360, 768 and 960px.
+
+- Major: `@docusaurus/theme-common` is now a **required** peer (`^3.5.0`), because `MobileMenuItems` imports `useNavbarMobileSidebar` from `/internal` and pnpm/PnP wouldn't resolve it otherwise. The hook is called directly; the mobile items only render inside its provider.
+- Minor:
+  - Fallback hits are guarded by a per-run token (`createRunGuard`) and cleared when the A2 key check fails.
+  - The `role="alert"` holds only the headline, with the hits as a sibling region.
+  - The note-controls toggle has a fixed label with `aria-pressed`.
+  - There is an a11y case for an overdue menu entry.
+  - `isAnotherDialogOpen()` stops Esc from closing the tracker or incident panel under the help dialog.
+  - Re-sending a question that waited for the key no longer removes the previous failed exchange.
+- Left as is: the hidden "Top matches are listed below" sentence is added to the alert when the hits arrive, so a screen reader may announce the alert again (a nit).
+- Counts after C: 508 unit, 91 e2e, 80 a11y.
+
 ### D. Incident record integrity (scribe-grade)
 
 | ID  | Work                                                                                                                                                                                                                                                                                                      | Acceptance criteria                                                                                            | Effort |
@@ -411,10 +424,11 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 | C1/C3         | `f7e92ce`            | Top doc matches on failure or slow runs; key modal on first AI use (`onboarding` default is now `on-demand`). See "C1/C3 status".                                       |
 | C4/C5         | `c1c3fce`            | `helpCatalog.ts`, `/help`, `?` `HelpDialog`, on-call quick-start doc; one note-controls toggle per page. See "C4/C5 status".                                            |
 | C2            | `750fcc6`            | `MobileMenuItems.tsx`; the SEV pill stays in the collapsed bar; full-width sheets; overflow fixes; `e2e/narrow.spec.ts`. See "C2 status".                               |
+| C QA          | `fa9f530`, `233e7b2` | Workstream C review: theme-common is a required peer, axe at three widths, guarded hits, alert split, dialog Esc. See "Workstream C QA".                                |
 
 **Next, in order:**
 
-1. **C, E and G** in parallel where it makes sense. C1 hooks into `useRunClock().slow` (B4). G1 reuses the `envStore`/`parseEnvFile` patterns and the `_env/` mapping in `serve-build.mjs`. D is now unblocked: the D6 handover reuses A5's import and `e2e/import.spec.ts`.
+1. **E and G** in parallel where the files don't overlap. G1 reuses the `envStore`/`parseEnvFile` patterns and the `_env/` mapping in `serve-build.mjs`.
 2. **D** (incident integrity), after or alongside C.
 3. **F (docs)** alongside, finished before the pilot. `docs/operations.md` already has the smoke check and the index deploy order (F2/F3).
 
