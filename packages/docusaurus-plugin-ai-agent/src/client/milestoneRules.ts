@@ -14,6 +14,7 @@
 import type { MilestoneRuleOption, PerSeverity, DurationText } from '../shared/types.js';
 import {
   SEVERITIES,
+  isBackfilled,
   escalationsOf,
   formatDuration,
   sortedEntries,
@@ -64,6 +65,12 @@ export interface MilestoneDue {
   by?: string;
   /** Skip reason or done note. */
   reason?: string;
+  /** Met by an entry recorded more than 5 minutes after the time it claims (D2). Timing uses the recorded time. */
+  backdated?: boolean;
+  /** Met by a "done" mark made before sent text was required (v3 data). */
+  legacyNoText?: boolean;
+  /** Not met, but a "done" mark without the sent text was ignored: attach the text. */
+  note?: string;
 }
 
 // ---------- Durations and rules ----------
@@ -251,7 +258,10 @@ function severityChanges(inc: Incident): SevChange[] {
 // ---------- Schedule ----------
 
 interface Completion {
+  legacyNoText?: boolean;
+  /** When it was recorded (`recordedAt`), not the time the entry claims. */
   at: number;
+  backdated?: boolean;
   waived: boolean;
   entryId?: string;
   escalationId?: string;
@@ -259,7 +269,29 @@ interface Completion {
   reason?: string;
 }
 
-function completionsFor(inc: Incident, rule: MilestoneRule): Completion[] {
+/** Rules that ask for a status text to be sent (a comms note counts): "done" needs that text. */
+export const needsSentText = (rule: Pick<MilestoneRule, 'satisfiedBy'>): boolean =>
+  rule.satisfiedBy.categories.includes('comms');
+
+/** A note about a send that has not happened ("will post soon", "going to email leadership"). */
+const PROMISE =
+  /\b(?:will|won'?t|going to|about to|gonna|to be|plan(?:s|ning)? to|need(?:s)? to|should|shall)\s+(?:\w+\s+){0,3}?(?:post(?:ed)?|send|sent|email(?:ed)?|publish(?:ed)?|update|share|notify|announce)\b|\b(?:post|send|email|update)(?:ing)?\s+(?:\w+\s+){0,2}?(?:soon|shortly|later|in \d+)\b|\bwill follow\b/i;
+
+/** Every sentence only says something is coming: it is not itself a sent update. */
+const onlyPromises = (t: string): boolean => {
+  const parts = t
+    .split(/[.!?;\n]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return parts.length > 0 && parts.every((x) => PROMISE.test(x));
+};
+
+const recordedOf = (e: { at: number; recordedAt?: number }) => e.recordedAt ?? e.at;
+
+function completionsFor(
+  inc: Incident,
+  rule: MilestoneRule,
+): { comps: Completion[]; textless: boolean } {
   let re: RegExp | undefined;
   try {
     re = rule.satisfiedBy.match ? new RegExp(rule.satisfiedBy.match, 'i') : undefined;
@@ -267,12 +299,27 @@ function completionsFor(inc: Incident, rule: MilestoneRule): Completion[] {
     re = undefined;
   }
   const out: Completion[] = [];
+  const text = needsSentText(rule);
+  let textless = false;
   for (const e of inc.entries) {
     if (e.struck) continue;
+    const base = {
+      at: recordedOf(e),
+      ...(isBackfilled({ at: e.at, recordedAt: recordedOf(e) }) ? { backdated: true } : {}),
+    };
     if (e.milestone) {
       if (e.milestone.ruleId !== rule.id) continue;
+      // "Done" on a comms rule counts only with the text that was sent.
+      const legacy = e.milestone.legacyNoText === true;
+      if (e.milestone.action === 'done' && text && !e.detail?.trim() && !legacy) {
+        textless = true;
+        continue;
+      }
       out.push({
-        at: e.at,
+        ...base,
+        ...(legacy && e.milestone.action === 'done' && text && !e.detail?.trim()
+          ? { legacyNoText: true }
+          : {}),
         waived: e.milestone.action === 'waived',
         entryId: e.id,
         by: e.actor,
@@ -288,7 +335,9 @@ function completionsFor(inc: Incident, rule: MilestoneRule): Completion[] {
     const cats = rule.satisfiedBy.categories;
     if (!cats.length && !re) continue;
     if ((!cats.length || cats.includes(e.category)) && (!re || re.test(e.text))) {
-      out.push({ at: e.at, waived: false, entryId: e.id, by: e.actor });
+      // A human comms entry is its own sent text, unless it only says one is coming.
+      if (text && !e.detail?.trim() && onlyPromises(e.text)) continue;
+      out.push({ ...base, waived: false, entryId: e.id, by: e.actor });
     }
   }
   for (const x of escalationsOf(inc)) {
@@ -296,7 +345,7 @@ function completionsFor(inc: Incident, rule: MilestoneRule): Completion[] {
       out.push({ at: x.escalatedAt, waived: false, escalationId: x.id, by: x.by });
     }
   }
-  return out.sort((a, b) => a.at - b.at);
+  return { comps: out.sort((a, b) => a.at - b.at), textless };
 }
 
 interface Ctx {
@@ -326,6 +375,8 @@ function met(c: Completion, due: number): Partial<MilestoneDue> & { state: DueSt
   return {
     state: c.waived ? 'waived' : c.at <= due ? 'done' : 'late',
     doneAt: c.at,
+    ...(c.backdated ? { backdated: true } : {}),
+    ...(c.legacyNoText ? { legacyNoText: true } : {}),
     ...(c.entryId ? { entryId: c.entryId } : {}),
     ...(c.escalationId ? { escalationId: c.escalationId } : {}),
     ...(c.by ? { by: c.by } : {}),
@@ -508,6 +559,7 @@ export function scheduleOf(
         : ruleAnchor;
     const untilAt = rule.until === 'mitigated' ? (m.mitigated ?? m.resolved) : m.resolved;
     const horizon = Math.min(t, untilAt ?? Infinity);
+    const { comps, textless } = completionsFor(inc, rule);
     const ctx: Ctx = {
       anchor,
       ...(adoptedAt !== undefined ? { adoptedAt } : {}),
@@ -517,10 +569,20 @@ export function scheduleOf(
       now,
       changes,
       sevAt,
-      comps: completionsFor(inc, rule),
+      comps,
     };
     const occ = rule.kind === 'once' ? once(rule, ctx) : recurring(rule, ctx);
-    occ.forEach((o, i) => out.push({ ruleId: rule.id, label: rule.label, n: i + 1, ...o }));
+    occ.forEach((o, i) =>
+      out.push({
+        ruleId: rule.id,
+        label: rule.label,
+        n: i + 1,
+        ...o,
+        ...(textless && !o.doneAt && o.state !== 'not-needed'
+          ? { note: 'Marked done without the sent text. Attach it to count.' }
+          : {}),
+      }),
+    );
   }
   return out.sort((a, b) => a.dueAt - b.dueAt || a.label.localeCompare(b.label));
 }

@@ -27,11 +27,14 @@ import {
   utcDate,
   utcStamp,
   utcTime,
-  BACKDATE_MS,
+  isBackfilled,
   liveActions,
   strikeHistory,
   type Incident,
   type Metrics,
+  type MetricsResult,
+  type Milestone,
+  unconfirmedText,
   type Role,
   type PreviousClosure,
   CLOSURE_LABEL,
@@ -77,6 +80,19 @@ const cell = (s: string) => oneLine(s).replace(/\|/g, '\\|');
 /** Who an agent entry was asked of: a team room persona, or the docs agent. */
 export const askedWhom = (e: TimelineEntry) =>
   e.persona ? `the ${oneLine(e.persona.name)}` : 'the docs agent';
+
+/** A milestone time, or "unconfirmed" (with the legacy value) for an unset impact start / detected time. */
+function milestoneValue(inc: Incident, k: Milestone, empty: string): string {
+  const t = inc.milestones[k];
+  if (t) return utcStamp(t);
+  return k === 'impactStart' || k === 'detected' ? unconfirmedText(inc, k) : empty;
+}
+
+/** A metric, "unconfirmed" when a time it needs is unconfirmed, else `empty`. */
+export function metricValue(m: MetricsResult, k: keyof Metrics, empty: string): string {
+  if (m[k] !== undefined) return formatDuration(m[k]!);
+  return m.unconfirmed.includes(k) ? 'unconfirmed' : empty;
+}
 
 function entryLine(e: TimelineEntry): string {
   const who = e.source === 'agent' ? `${e.actor} → ${askedWhom(e).replace(/^the /, '')}` : e.actor;
@@ -138,7 +154,7 @@ export function incidentContext(inc: Incident, maxChars = 4000, now = Date.now()
     `Severity: ${inc.severity}. Status: ${statusText(inc)}.`,
     m.impactStart
       ? `Impact started: ${utcStamp(m.impactStart)} (${formatDuration(now - m.impactStart)} ago)`
-      : '',
+      : `Impact started: ${unconfirmedText(inc, 'impactStart')}`,
     inc.services.trim() ? `Affected: ${oneLine(inc.services)}` : '',
     inc.impact.trim() ? `Impact: ${oneLine(inc.impact)}` : '',
     escalationsOf(inc).length
@@ -206,12 +222,11 @@ export function incidentRecord(inc: Incident, maxChars = 60_000): string {
         .join('; '),
     'Milestones (UTC): ' +
       MILESTONES.map(
-        (k) =>
-          `${MILESTONE_LABEL[k]}: ${inc.milestones[k] ? utcStamp(inc.milestones[k]!) : 'not recorded'}`,
+        (k) => `${MILESTONE_LABEL[k]}: ${milestoneValue(inc, k, 'not recorded')}`,
       ).join('; '),
     'Metrics: ' +
       (Object.keys(METRIC_LABEL) as (keyof Metrics)[])
-        .map((k) => `${METRIC_LABEL[k]}: ${mt[k] !== undefined ? formatDuration(mt[k]!) : 'n/a'}`)
+        .map((k) => `${METRIC_LABEL[k]}: ${metricValue(mt, k, 'n/a')}`)
         .join('; '),
   ];
   const timeline = reportEntries(inc).map((e) => {
@@ -464,11 +479,11 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
   L.push('');
   L.push('## Key times (UTC)', '', '| Milestone | Time |', '|---|---|');
   for (const k of MILESTONES) {
-    L.push(`| ${MILESTONE_LABEL[k]} | ${inc.milestones[k] ? utcStamp(inc.milestones[k]!) : '—'} |`);
+    L.push(`| ${MILESTONE_LABEL[k]} | ${milestoneValue(inc, k, '—')} |`);
   }
   L.push('', '| Metric | Value |', '|---|---|');
   for (const k of Object.keys(METRIC_LABEL) as (keyof Metrics)[]) {
-    L.push(`| ${METRIC_LABEL[k]} | ${mt[k] !== undefined ? formatDuration(mt[k]!) : '—'} |`);
+    L.push(`| ${METRIC_LABEL[k]} | ${metricValue(mt, k, '—')} |`);
   }
   L.push('');
   if (abandoned) {
@@ -529,6 +544,13 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
           `| ${cell(a.rule.label)} | ${a.owed} | ${a.onTime} | ${a.late} | ${a.missed} |${overdue} ${a.waived} |`,
         );
       }
+      const legacy = schedule.filter((d) => d.legacyNoText);
+      if (legacy.length) {
+        L.push(
+          '',
+          `_${legacy.map((d) => `${cell(d.label)} #${d.n}`).join(', ')}: marked done before sent text was required._`,
+        );
+      }
       const misses = schedule.filter((d) =>
         ['late', 'missed', 'waived', 'overdue'].includes(d.state),
       );
@@ -536,11 +558,13 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
         L.push('', '| Milestone | Due | Result | Done | By | Note |', '|---|---|---|---|---|---|');
         for (const d of misses) {
           const result =
-            d.state === 'late'
+            (d.state === 'late'
               ? `Late +${formatDuration(d.doneAt! - d.dueAt)}`
-              : DUE_STATE_LABEL[d.state];
+              : DUE_STATE_LABEL[d.state]) +
+            (d.backdated ? ' (backdated)' : '') +
+            (d.legacyNoText ? ' (marked done before sent text was required)' : '');
           L.push(
-            `| ${cell(d.label)} #${d.n} | ${utcStamp(d.dueAt)} | ${result} | ${d.doneAt ? utcTime(d.doneAt) : '—'} | ${cell(d.by ?? '') || '—'} | ${cell(d.reason ?? '') || '—'} |`,
+            `| ${cell(d.label)} #${d.n} | ${utcStamp(d.dueAt)} | ${result} | ${d.doneAt ? utcTime(d.doneAt) : '—'} | ${cell(d.by ?? '') || '—'} | ${cell(d.reason ?? d.note ?? '') || '—'} |`,
           );
         }
       }
@@ -608,9 +632,7 @@ export function changeSentence(e: TimelineEntry): string {
   return `${c.field} changed from ${val(c.old)} to ${val(c.new)}${by}`;
 }
 
-/** Backfilled: written more than BACKDATE_MS after it happened. */
-export const isBackfilled = (e: Pick<TimelineEntry, 'at' | 'recordedAt'>) =>
-  e.recordedAt - e.at > BACKDATE_MS;
+export { isBackfilled };
 
 /** "14:03:07Z", plus "† recorded 14:20:11Z" (with the date when it differs) on a backfilled row. */
 function rowTime(e: TimelineEntry): string {
@@ -720,13 +742,15 @@ export function incidentExport(
   now = Date.now(),
   environmentLabel?: string | null,
 ) {
+  const { unconfirmed, ...metricsMs } = metrics(inc);
   return {
     schema: 'ai-agent.incident/v1' as const,
     exportedAt: new Date(now).toISOString(),
     site: siteUrl,
     ...environmentStamp(environmentLabel),
     status: statusOf(inc),
-    metricsMs: metrics(inc),
+    metricsMs: metricsMs,
+    ...(unconfirmed.length ? { metricsUnconfirmed: unconfirmed } : {}),
     incident: inc,
   };
 }

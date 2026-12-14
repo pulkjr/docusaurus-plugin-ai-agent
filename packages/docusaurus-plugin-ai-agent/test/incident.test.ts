@@ -75,6 +75,7 @@ function sample(): Incident {
     'Ana',
     T0,
   );
+  inc = setMilestone(inc, 'detected', T0 - 10 * MIN, 'Ana', T0);
   inc = addEntry(inc, { category: 'triage', text: 'vpxd stopped on vc01' }, 'Ana', T0 + 5 * MIN);
   inc = addEntry(
     inc,
@@ -134,11 +135,9 @@ describe('incident record', () => {
     const inc = createIncident({ title: 'X', symptom: 'alert', at: T0 - 5 * MIN }, 'Ana', T0);
     expect(inc.severity).toBe('SEV2');
     expect(inc.roles.ic).toBe('Ana');
-    expect(inc.milestones).toEqual({
-      impactStart: T0 - 5 * MIN,
-      detected: T0 - 5 * MIN,
-      declared: T0,
-    });
+    // Only what the declarer typed is known; detected stays unconfirmed (plan D1).
+    expect(inc.milestones).toEqual({ impactStart: T0 - 5 * MIN, declared: T0 });
+    expect(createIncident({ title: 'Y' }, 'Ana', T0).milestones).toEqual({ declared: T0 });
     const [first, second] = sortedEntries(inc);
     expect(first).toMatchObject({
       category: 'detection',
@@ -216,7 +215,7 @@ describe('incident record', () => {
   });
 
   it('logs severity, role and milestone changes', () => {
-    let inc = createIncident({ title: 'X' }, 'Ana', T0);
+    let inc = createIncident({ title: 'X', at: T0 - 5 * MIN }, 'Ana', T0);
     inc = setSeverity(inc, 'SEV1', 'Ana', T0 + MIN);
     inc = setRole(inc, 'comms', 'Cy', 'Ana', T0 + MIN);
     inc = setMilestone(inc, 'impactStart', T0 - 20 * MIN, 'Ana', T0 + 2 * MIN);
@@ -229,7 +228,13 @@ describe('incident record', () => {
 
   it('computes TTD/TTA/TTC/TTR from milestones', () => {
     const inc = sample();
-    expect(metrics(inc)).toEqual({ ttd: 0, tta: 10 * MIN, ttc: 20 * MIN, ttr: 50 * MIN });
+    expect(metrics(inc)).toEqual({
+      ttd: 0,
+      tta: 10 * MIN,
+      ttc: 20 * MIN,
+      ttr: 50 * MIN,
+      unconfirmed: [],
+    });
     expect(statusOf(inc)).toBe('resolved');
     const other = setMilestone(sample(), 'resolved', T0 + 70 * MIN, 'Ana', T0 + 70 * MIN);
     expect(meanMetrics([inc, other]).ttr).toBe(65 * MIN);

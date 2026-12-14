@@ -25,8 +25,11 @@ import { readRecord, stamp, versionOf, type Versioned } from './siteStorage.js';
 
 /** Stored schema version of an incident. Bump it, and add a fixture, when a field is added. */
 /** 2: entries gain `strikes` (strike/restore history, plan A8). 3: agent entries gain `citedUrls`/`indexVersion`; pages and notes gain `revision` (plan E1). */
-/** Plan D (S0) adds optional fields marked (v4) below but keeps the version at 3: S2 bumps it to 4 in the same commit that wires `migrateIncidentV4` into every load path. */
-export const INCIDENT_VERSION = 3;
+/**
+ * v4 (plan D): unconfirmed times, audit entries, kept closures. A version bump
+ * always lands with its load migration (`migrateIncidentV4`, run on every read).
+ */
+export const INCIDENT_VERSION = 4;
 
 export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
 export const SEVERITIES: readonly Severity[] = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
@@ -155,6 +158,8 @@ export interface MilestoneMark {
   ruleId: string;
   action: 'done' | 'waived';
   reason?: string;
+  /** Set by the v4 migration on a "done" mark made before the sent text was required (it still counts, flagged). */
+  legacyNoText?: boolean;
 }
 
 export type Milestone = 'impactStart' | 'detected' | 'declared' | 'mitigated' | 'resolved';
@@ -447,6 +452,10 @@ export function utcStamp(t: number): string {
 export const utcClock = (t: number) => utcStamp(t).slice(11);
 /** An entry written more than this long after it happened counts as backfilled (D2 and D7). */
 export const BACKDATE_MS = 5 * 60_000;
+
+/** Backfilled: written more than BACKDATE_MS after it happened. */
+export const isBackfilled = (e: { at: number; recordedAt: number }) =>
+  e.recordedAt - e.at > BACKDATE_MS;
 /** 14:32Z */
 export const utcTime = (t: number) => utcStamp(t).slice(11, 16) + 'Z';
 /** 2026-12-12 */
@@ -560,17 +569,44 @@ export interface Metrics {
   ttr?: number;
 }
 
-export function metrics(inc: Incident): Metrics {
+/** The metrics, plus the ones that cannot be worked out because a time is unconfirmed. */
+export type MetricsResult = Metrics & { unconfirmed: (keyof Metrics)[] };
+
+export function metrics(inc: Incident): MetricsResult {
   const m = inc.milestones;
-  const start = m.impactStart ?? m.detected ?? m.declared;
   const diff = (a?: number, b?: number) =>
     a !== undefined && b !== undefined && b >= a ? b - a : undefined;
+  const unconfirmed: (keyof Metrics)[] = [];
+  // An unset impact start or detected time is unconfirmed, never a default.
+  if (m.impactStart === undefined || m.detected === undefined) unconfirmed.push('ttd');
+  if (m.detected === undefined) unconfirmed.push('tta');
+  if (m.impactStart === undefined) {
+    if (m.mitigated !== undefined) unconfirmed.push('ttc');
+    if (m.resolved !== undefined) unconfirmed.push('ttr');
+  }
   return {
-    ttd: diff(start, m.detected),
+    ttd: diff(m.impactStart, m.detected),
     tta: diff(m.detected, m.declared),
-    ttc: diff(start, m.mitigated),
-    ttr: diff(start, m.resolved),
+    ttc: diff(m.impactStart, m.mitigated),
+    ttr: diff(m.impactStart, m.resolved),
+    unconfirmed,
   };
+}
+
+/** Is this time unset (so unconfirmed)? `legacy` is the old default kept in `unconfirmedMilestones`. */
+export function unconfirmedTime(
+  inc: Incident,
+  k: 'impactStart' | 'detected',
+): { unconfirmed: boolean; legacy?: number } {
+  if (inc.milestones[k]) return { unconfirmed: false };
+  const legacy = inc.unconfirmedMilestones?.[k];
+  return { unconfirmed: true, ...(legacy ? { legacy } : {}) };
+}
+
+/** "unconfirmed" or "unconfirmed (legacy: 2026-12-01 09:00:00Z)" for an unset time. */
+export function unconfirmedText(inc: Incident, k: 'impactStart' | 'detected'): string {
+  const { legacy } = unconfirmedTime(inc, k);
+  return legacy ? `unconfirmed (legacy: ${utcStamp(legacy)})` : 'unconfirmed';
 }
 
 export const METRIC_LABEL: Record<keyof Metrics, string> = {
@@ -581,16 +617,21 @@ export const METRIC_LABEL: Record<keyof Metrics, string> = {
 };
 
 /** Means across incidents (MTTD, MTTA, MTTC, MTTR), counting only those with the value. */
-export function meanMetrics(
-  incidents: Incident[],
-): Metrics & { count: Record<keyof Metrics, number> } {
+export function meanMetrics(incidents: Incident[]): Metrics & {
+  count: Record<keyof Metrics, number>;
+  /** Incidents left out of each mean because a time they depend on is unconfirmed. */
+  unconfirmed: Record<keyof Metrics, number>;
+} {
   const keys: (keyof Metrics)[] = ['ttd', 'tta', 'ttc', 'ttr'];
-  const out: Metrics & { count: Record<keyof Metrics, number> } = {
+  const out: ReturnType<typeof meanMetrics> = {
     count: { ttd: 0, tta: 0, ttc: 0, ttr: 0 },
+    unconfirmed: { ttd: 0, tta: 0, ttc: 0, ttr: 0 },
   };
+  const all = incidents.map(metrics);
   for (const k of keys) {
-    const vals = incidents.map((i) => metrics(i)[k]).filter((v): v is number => v !== undefined);
+    const vals = all.map((m) => m[k]).filter((v): v is number => v !== undefined);
     out.count[k] = vals.length;
+    out.unconfirmed[k] = all.filter((m) => m.unconfirmed.includes(k)).length;
     if (vals.length) out[k] = vals.reduce((a, b) => a + b, 0) / vals.length;
   }
   return out;
@@ -621,8 +662,15 @@ export function closeChecklist(
   const out: CheckItem[] = [];
   const add = (id: string, label: string, done: boolean, where: CheckWhere) =>
     out.push({ id, label, done, where });
-  const resolved = () =>
+  const resolved = () => {
     add('resolved', 'Mark the incident resolved.', Boolean(inc.milestones.resolved), 'timeline');
+    add(
+      'times',
+      'Confirm when impact started and when it was detected.',
+      Boolean(inc.milestones.impactStart && inc.milestones.detected),
+      'timeline',
+    );
+  };
   switch (closure.kind) {
     case 'false-positive':
       add(
@@ -770,6 +818,7 @@ export function createIncident(
   const severity = init.severity ?? 'SEV2';
   const start = init.at !== undefined && init.at <= now ? init.at : now;
   let inc: Incident = {
+    v: INCIDENT_VERSION,
     id: newId(),
     ref: makeRef(now),
     title: clip(init.title.trim() || 'Untitled incident', 120),
@@ -777,7 +826,11 @@ export function createIncident(
     services: init.services?.trim() ?? '',
     impact: '',
     roles: actor.trim() ? { ic: actor.trim() } : {},
-    milestones: { impactStart: start, detected: start, declared: now },
+    // Only what the declarer typed counts as known; detected stays unconfirmed (v4).
+    milestones: {
+      ...(init.at !== undefined ? { impactStart: start } : {}),
+      declared: now,
+    },
     entries: [],
     actions: [],
     escalations: [],
@@ -905,7 +958,14 @@ export function migrateIncidentV4(inc: Incident): Incident {
       delete milestones[m];
     }
   }
-  const out: Incident = { ...inc, milestones };
+  // "Done" marks from before the sent text was required keep counting, flagged (no rule lookup:
+  // rules can change, and the flag only matters where a rule needs sent text).
+  const entries = inc.entries.map((e) =>
+    !e.struck && e.milestone?.action === 'done' && !e.detail?.trim() && !e.milestone.legacyNoText
+      ? { ...e, milestone: { ...e.milestone, legacyNoText: true } }
+      : e,
+  );
+  const out: Incident = { ...inc, entries, milestones, v: 4 };
   if (Object.keys(unconfirmed).length) out.unconfirmedMilestones = unconfirmed;
   return out;
 }
@@ -1205,7 +1265,7 @@ export function reopenIncident(inc: Incident, actor: string, now = Date.now()): 
 export function markMilestone(
   inc: Incident,
   rule: { id: string; label: string },
-  mark: { action: 'done' | 'waived'; reason?: string; at?: number },
+  mark: { action: 'done' | 'waived'; reason?: string; at?: number; detail?: string },
   actor: string,
   now = Date.now(),
 ): Incident {
@@ -1221,6 +1281,7 @@ export function markMilestone(
       category: mark.action === 'done' ? 'comms' : 'note',
       text,
       at: mark.at,
+      ...(mark.action === 'done' && mark.detail?.trim() ? { detail: mark.detail } : {}),
       milestone: { ruleId: rule.id, action: mark.action, ...(reason ? { reason } : {}) },
     },
     actor,
@@ -1474,7 +1535,11 @@ export function createIncidentStorage(store: Storage | undefined): IncidentStora
       return false;
     }
   };
-  const read = (k: string): Incident | undefined => readRecord(store, k, isIncident);
+  // Every read goes through the v4 migration (plan D1); `stamp` writes v4 on the next save.
+  const read = (k: string): Incident | undefined => {
+    const inc = readRecord(store, k, isIncident);
+    return inc ? migrateIncidentV4(inc) : undefined;
+  };
   const keys = () => {
     const out: string[] = [];
     try {

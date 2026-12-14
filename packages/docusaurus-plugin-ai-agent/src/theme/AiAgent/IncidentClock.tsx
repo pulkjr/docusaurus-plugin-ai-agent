@@ -55,7 +55,8 @@ export default function IncidentClock() {
   if (!incident.enabled || !active) return null;
   const { attention: att, now, rules } = ms;
   const status = statusOf(active);
-  const start = active.milestones.impactStart ?? active.createdAt;
+  // Without a confirmed impact start the clock counts from declared (plan D1).
+  const start = active.milestones.impactStart ?? active.milestones.declared ?? active.createdAt;
   const end = active.milestones.resolved;
   const attentionState = att.overdue.length ? 'overdue' : att.dueSoon.length ? 'due' : undefined;
   const pending = ms.pending;

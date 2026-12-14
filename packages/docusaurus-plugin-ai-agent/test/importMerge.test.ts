@@ -12,6 +12,7 @@ import {
   strikeEntry,
   updateAction,
   type Incident,
+  migrateIncidentV4,
 } from '../src/client/incident.js';
 import { incidentExport } from '../src/client/incidentReport.js';
 import {
@@ -163,7 +164,7 @@ describe('incident import', () => {
     const ok = parseIncidentExport(
       JSON.stringify({ schema: 'ai-agent.incident/v1', incident: v0 }),
     );
-    expect(ok).toEqual({ incident: v0 });
+    expect(ok).toEqual({ incident: migrateIncidentV4(v0) });
   });
 });
 

@@ -22,6 +22,7 @@ import {
   byTime,
   escalationsOf,
   isIncident,
+  migrateIncidentV4,
   liveActions,
   MILESTONE_LABEL,
   pagesOf,
@@ -327,6 +328,9 @@ export function mergeIncident(
   actor: string,
   now = Date.now(),
 ): IncidentMerge {
+  // A v3 file or record is migrated before it is merged (plan D1), so its default times stay unconfirmed.
+  imported = migrateIncidentV4(imported);
+  if (local) local = migrateIncidentV4(local);
   if (local) imported = restoreMasked(imported, local);
   if (!local) {
     const { chatId: _chat, ...rest } = imported; // the chat stays in the other browser
@@ -506,7 +510,7 @@ export function parseIncidentExport(text: string): { incident: Incident } | { er
     };
   }
   if (!isIncident(doc.incident)) return { error: 'The incident in the file is incomplete.' };
-  return { incident: sanitizeIncidentUrls(doc.incident) };
+  return { incident: migrateIncidentV4(sanitizeIncidentUrls(doc.incident)) };
 }
 
 const safeLink = <T extends { link?: { url: string; title: string } }>(x: T): T => {

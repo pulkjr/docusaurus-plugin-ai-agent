@@ -22,15 +22,15 @@ exports[`after-action report rendering > matches the snapshot 1`] = `
 | Milestone | Time |
 |---|---|
 | Impact started | 2026-12-12 14:00:00Z |
-| Detected | 2026-12-12 14:00:00Z |
+| Detected | unconfirmed |
 | Declared (acknowledged) | 2026-12-12 14:00:00Z |
 | Mitigated (contained) | — |
 | Resolved | 2026-12-12 14:30:00Z |
 
 | Metric | Value |
 |---|---|
-| Time to detect (TTD) | 0 s |
-| Time to acknowledge (TTA) | 0 s |
+| Time to detect (TTD) | unconfirmed |
+| Time to acknowledge (TTA) | unconfirmed |
 | Time to contain / mitigate (TTC) | — |
 | Time to resolve (TTR) | 30 min |
 

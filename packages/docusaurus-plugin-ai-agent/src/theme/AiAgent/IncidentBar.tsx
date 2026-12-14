@@ -16,6 +16,7 @@ import PinPage from './PinPage.js';
 import Button from './Button.js';
 import { teamHref } from '../AiAgentIncidentPage/util.js';
 import { useMilestones } from '../../client/useMilestones.js';
+import { needsSentText } from '../../client/milestoneRules.js';
 import styles from './styles.module.css';
 
 /** "/triage vcenter is down" → "vcenter is down" */
@@ -200,6 +201,9 @@ function MilestoneLine({
   const [failed, setFailed] = useState(false);
   const d = att.overdue[0] ?? att.dueSoon[0] ?? att.next;
   if (!d) return null;
+  // A comms milestone is done with the text that was sent, which is entered on the Milestones tab.
+  const rule = ms.rules.find((r) => r.id === d.ruleId);
+  const needsText = rule ? needsSentText(rule) : false;
   const more = ms.pending > 1 ? ` (+${ms.pending - 1} more)` : '';
   const text =
     d.state === 'overdue'
@@ -210,7 +214,7 @@ function MilestoneLine({
   return (
     <div className={styles.incidentBarDue} data-state={d.state}>
       <span>{text}</span>
-      {d.state !== 'upcoming' && (
+      {d.state !== 'upcoming' && !needsText && (
         <Button
           variant="ghost"
           onClick={() => setFailed(!incidents.markMilestone(incidentId, d.ruleId, 'done'))}

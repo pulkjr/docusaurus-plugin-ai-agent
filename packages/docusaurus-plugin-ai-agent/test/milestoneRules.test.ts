@@ -144,7 +144,13 @@ describe('sliding recurring', () => {
 
   it('Mark done and Skip count, and a mark for another rule does not', () => {
     let inc = declare();
-    inc = markMilestone(inc, rule('leadership-update'), { action: 'done' }, 'Ana', T0 + 5 * MIN);
+    inc = markMilestone(
+      inc,
+      rule('leadership-update'),
+      { action: 'done', detail: 'Sent to leadership.' },
+      'Ana',
+      T0 + 5 * MIN,
+    );
     expect(states(scheduleOf(inc, su, T0 + 6 * MIN), 'status-update')).toEqual(['upcoming']);
     inc = markMilestone(
       inc,
@@ -360,7 +366,13 @@ describe('attention, adherence, text', () => {
   it('puts milestones in the after-action report', () => {
     let inc = declare();
     inc = { ...inc, milestoneRules: rules };
-    inc = markMilestone(inc, rule('status-update'), { action: 'done' }, 'Ana', T0 + 20 * MIN);
+    inc = markMilestone(
+      inc,
+      rule('status-update'),
+      { action: 'done', detail: 'Posted to #ops.' },
+      'Ana',
+      T0 + 20 * MIN,
+    );
     inc = setMilestone(inc, 'resolved', T0 + 90 * MIN, 'Ana', T0 + 90 * MIN);
     const md = reportMarkdown(inc, T0 + 2 * H);
     expect(md).toMatch(/## Milestones/);

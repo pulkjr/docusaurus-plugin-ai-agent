@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route, type TestInfo } from '@playwright/test';
 import { bigFile } from './helpers/services';
@@ -229,6 +230,65 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'milestone-overdue', ['main', NAVBAR], NAVBAR_HOST);
       await page.getByRole('tab', { name: /Milestones/ }).click();
       await audit(page, info, 'milestone-tab-overdue', ['main']);
+    });
+
+    test('unconfirmed times: key times, the report, and a legacy value with its Confirm button', async ({
+      page,
+    }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'Times check');
+      await expect(page.getByText('impact start unconfirmed')).toBeVisible();
+      await audit(page, info, 'incident-times-unconfirmed', ['main']);
+      await page.getByRole('tab', { name: /After-action report/ }).click();
+      await expect(page.getByText('unconfirmed').first()).toBeVisible();
+      await audit(page, info, 'incident-report-unconfirmed', ['main']);
+
+      // A v3 record: unconfirmed with its legacy value, and the one-step Confirm.
+      const v3 = JSON.parse(
+        await readFile(
+          join(
+            import.meta.dirname,
+            '..',
+            'packages/docusaurus-plugin-ai-agent/test/fixtures/storage/incident.v3.json',
+          ),
+          'utf8',
+        ),
+      ) as Record<string, unknown>;
+      delete v3.closedAt;
+      delete v3.closure;
+      await page.evaluate(
+        ([k, text]) => localStorage.setItem(k!, text!),
+        [`ai-agent@/:incident:${v3.id}`, JSON.stringify(v3)],
+      );
+      await page.goto(`/incident?id=${v3.id}`);
+      await expect(page.getByRole('button', { name: /^Confirm \d\d:\d\dZ/ }).first()).toBeVisible();
+      await audit(page, info, 'incident-times-legacy', ['main']);
+    });
+
+    test('milestones: the sent-text form with its error, and a backdated completion', async ({
+      page,
+    }, info) => {
+      await page.clock.install({ time: new Date('2026-12-12T14:00:00Z') });
+      await prime(page, '/incident');
+      await declare(page, 'Array failover');
+      await page.clock.fastForward(81 * 60_000);
+      await page.getByRole('radio', { name: 'Comms' }).click();
+      await page.getByLabel('Timeline note').fill('Posted update to #storage-ops');
+      await page.getByLabel('Happened at (UTC)').fill('14:20');
+      await page.getByRole('button', { name: 'Log comms' }).click();
+      await page.getByRole('tab', { name: /Milestones/ }).click();
+      await expect(page.getByText('(backdated)').first()).toBeVisible();
+      await page.clock.fastForward(65 * 60_000);
+      const item = page
+        .getByRole('region', { name: 'Needs doing now' })
+        .getByRole('listitem')
+        .filter({ hasText: 'Status update' });
+      await item.getByRole('button', { name: 'Mark done' }).click();
+      await expect(item.getByLabel('Sent text for Status update')).toBeVisible();
+      await audit(page, info, 'milestone-sent-text-form', ['main']);
+      await item.getByRole('button', { name: 'Mark done' }).click();
+      await expect(item.getByRole('alert')).toContainText('Attach the sent text');
+      await audit(page, info, 'milestone-sent-text-error', ['main']);
     });
 
     test('procedure notes and the Procedures tab', async ({ page }, info) => {

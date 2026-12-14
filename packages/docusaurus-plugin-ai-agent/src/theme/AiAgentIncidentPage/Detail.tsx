@@ -32,6 +32,8 @@ import {
   utcDate,
   utcInput,
   utcStamp,
+  utcTime,
+  unconfirmedTime,
   type Category,
   type CheckWhere,
   type Incident,
@@ -417,6 +419,9 @@ function Timeline({ inc, actor }: { inc: Incident; actor: string }) {
 
 function MilestoneField({ inc, m, actor }: { inc: Incident; m: Milestone; actor: string }) {
   const value = inc.milestones[m];
+  // Impact start and detected stay unconfirmed until someone sets them (plan D1).
+  const unconfirmed =
+    (m === 'impactStart' || m === 'detected') && !value ? unconfirmedTime(inc, m) : undefined;
   const [v, setV] = useState(value ? utcInput(value) : '');
   const [bad, setBad] = useState(false);
   useEffect(() => setV(value ? utcInput(value) : ''), [value]);
@@ -436,26 +441,44 @@ function MilestoneField({ inc, m, actor }: { inc: Incident; m: Milestone; actor:
     if (t !== value) incidents.update(inc.id, (i) => setMilestone(i, m, t, actor));
   };
   return (
-    <label className={styles.field}>
-      {MILESTONE_LABEL[m]}
-      <input
-        className={styles.input}
-        value={v}
-        placeholder="YYYY-MM-DD HH:MM"
-        aria-invalid={bad || undefined}
-        disabled={Boolean(inc.closedAt)}
-        onChange={(e) => setV(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        }}
-      />
-      {bad && (
-        <span className={styles.error}>
-          Use UTC, e.g. {utcInput(Date.now())}; not in the future.
-        </span>
+    <>
+      <label className={styles.field}>
+        {MILESTONE_LABEL[m]}
+        {unconfirmed && (
+          <span className={styles.muted}>
+            Unconfirmed
+            {unconfirmed.legacy ? ` (legacy value ${utcStamp(unconfirmed.legacy)})` : ''}
+          </span>
+        )}
+        <input
+          className={styles.input}
+          value={v}
+          placeholder="YYYY-MM-DD HH:MM"
+          aria-invalid={bad || undefined}
+          disabled={Boolean(inc.closedAt)}
+          onChange={(e) => setV(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+        />
+        {bad && (
+          <span className={styles.error}>
+            Use UTC, e.g. {utcInput(Date.now())}; not in the future.
+          </span>
+        )}
+      </label>
+      {unconfirmed?.legacy && !inc.closedAt && (
+        <Button
+          variant="ghost"
+          onClick={() =>
+            incidents.update(inc.id, (i) => setMilestone(i, m, unconfirmed.legacy, actor))
+          }
+        >
+          Confirm {utcTime(unconfirmed.legacy)}
+        </Button>
       )}
-    </label>
+    </>
   );
 }
 
@@ -688,7 +711,8 @@ export default function IncidentDetail({ inc }: { inc: Incident }) {
     }, 0);
   };
   const status = statusOf(inc);
-  const start = inc.milestones.impactStart ?? inc.createdAt;
+  const impactKnown = inc.milestones.impactStart !== undefined;
+  const start = inc.milestones.impactStart ?? inc.milestones.declared ?? inc.createdAt;
   const end = inc.milestones.resolved ?? inc.closedAt;
   const isActive = active?.id === inc.id;
   const who = actor || 'Unknown';
@@ -731,9 +755,17 @@ export default function IncidentDetail({ inc }: { inc: Incident }) {
               <span className={styles.status} data-status={status}>
                 {statusText(inc, list)}
               </span>
-              <span className={styles.clock} title={`Impact started ${utcStamp(start)}`}>
+              <span
+                className={styles.clock}
+                title={
+                  impactKnown
+                    ? `Impact started ${utcStamp(start)}`
+                    : `Counting from declared ${utcStamp(start)}; impact start is unconfirmed`
+                }
+              >
                 {formatClock((end ?? now) - start)}
               </span>
+              {!impactKnown && <span className={styles.muted}>impact start unconfirmed</span>}
               <span className={styles.muted}>now {utcStamp(now).slice(11)}</span>
             </div>
           </div>

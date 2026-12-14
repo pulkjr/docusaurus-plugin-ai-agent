@@ -95,7 +95,7 @@ test('audit trail: changes, a removed action and a reopen are logged and reach t
     () => Object.entries(localStorage).find(([k]) => k.startsWith('ai-agent@/:incident:'))?.[1],
   );
   const rec = JSON.parse(stored!);
-  expect(rec.v).toBe(3);
+  expect(rec.v).toBe(4);
   expect(rec.actions[0]).toMatchObject({ text: 'Add latency alert', removedBy: 'Ana' });
   expect(rec.previousClosures).toHaveLength(1);
   expect(

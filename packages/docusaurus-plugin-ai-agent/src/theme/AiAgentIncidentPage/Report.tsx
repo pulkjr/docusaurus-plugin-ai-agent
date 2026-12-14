@@ -8,7 +8,6 @@ import { toApiError, type ApiError } from '../../client/llm/errors.js';
 import { parseWorkItemId } from '../../client/worklog.js';
 import {
   addAction,
-  formatDuration,
   liveActions,
   METRIC_LABEL,
   metrics,
@@ -27,6 +26,7 @@ import {
   draftMessages,
   incidentExport,
   reportFileName,
+  metricValue,
   reportMarkdown,
   suggestedActions,
 } from '../../client/incidentReport.js';
@@ -49,7 +49,7 @@ function MetricsTable({ inc }: { inc: Incident }) {
       {(Object.keys(METRIC_LABEL) as (keyof Metrics)[]).map((k) => (
         <div key={k}>
           <dt>{METRIC_LABEL[k]}</dt>
-          <dd>{m[k] !== undefined ? formatDuration(m[k]!) : '—'}</dd>
+          <dd>{metricValue(m, k, '—')}</dd>
         </div>
       ))}
     </dl>

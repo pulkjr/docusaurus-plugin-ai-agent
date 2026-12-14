@@ -14,10 +14,13 @@ import Button from '../AiAgent/Button.js';
 import styles from './styles.module.css';
 
 function result(d: MilestoneDue): string {
+  const flag =
+    (d.backdated ? ' (backdated)' : '') +
+    (d.legacyNoText ? ' (marked done before sent text was required)' : '');
   if (d.state === 'late' && d.doneAt !== undefined)
-    return `Late +${formatDuration(d.doneAt - d.dueAt)}`;
-  if (d.state === 'waived') return `Skipped${d.reason ? `: ${d.reason}` : ''}`;
-  return DUE_STATE_LABEL[d.state];
+    return `Late +${formatDuration(d.doneAt - d.dueAt)}${flag}`;
+  if (d.state === 'waived') return `Skipped${d.reason ? `: ${d.reason}` : ''}${flag}`;
+  return `${DUE_STATE_LABEL[d.state]}${flag}${d.note ? `. ${d.note}` : ''}`;
 }
 
 /**
@@ -164,7 +167,7 @@ export default function Milestones({
               <tr>
                 <th scope="col">Milestone</th>
                 <th scope="col">Due (UTC)</th>
-                <th scope="col">Done (UTC)</th>
+                <th scope="col">Recorded (UTC)</th>
                 <th scope="col">By</th>
                 <th scope="col">Result</th>
               </tr>

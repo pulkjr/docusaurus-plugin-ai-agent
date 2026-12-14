@@ -33,6 +33,7 @@ describe('close-out checklist', () => {
     const ids = closeChecklist(fresh()).map((c) => [c.id, c.done]);
     expect(ids).toEqual([
       ['resolved', false],
+      ['times', false],
       ['impact', false],
       ['draft', false],
       ['signoff', false],
@@ -61,9 +62,17 @@ describe('close-out checklist', () => {
     let inc = fresh();
     expect(closeBlockers(inc, { kind: 'external' })).toEqual([
       'Mark the incident resolved.',
+      'Confirm when impact started and when it was detected.',
       'Link the review held elsewhere (an http(s) URL or a ticket id).',
     ]);
     inc = setMilestone(inc, 'resolved', T0 + 30 * MIN, 'Ana', T0 + 30 * MIN);
+    // Resolved is not enough: both times must be confirmed (plan D1).
+    expect(closeBlockers(inc, { kind: 'external', externalRef: 'PRB001' })).toEqual([
+      'Confirm when impact started and when it was detected.',
+    ]);
+    inc = setMilestone(inc, 'impactStart', T0 - 5 * MIN, 'Ana', T0 + 31 * MIN);
+    expect(closeBlockers(inc, { kind: 'external', externalRef: 'PRB001' })).toHaveLength(1);
+    inc = setMilestone(inc, 'detected', T0 - 2 * MIN, 'Ana', T0 + 32 * MIN);
     expect(closeBlockers(inc, { kind: 'external', externalRef: 'PRB001' })).toEqual([]);
     expect(closeBlockers(inc, { kind: 'external', externalUrl: 'https://wiki/aar' })).toEqual([]);
   });

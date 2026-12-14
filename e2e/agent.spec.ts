@@ -466,6 +466,13 @@ test.describe('incident mode', () => {
     const impact = page.getByRole('textbox', { name: 'Business / customer impact' });
     await impact.fill('Admins could not manage VMs in Boston');
     await impact.blur();
+    // A declared incident leaves impact start and detected unconfirmed; closing needs both (plan D1).
+    const when = new Date(Date.now() - 20 * 60_000).toISOString().slice(0, 16).replace('T', ' ');
+    for (const label of [/^Impact started/, /^Detected/]) {
+      const field = page.getByLabel(label);
+      await field.fill(when);
+      await field.blur();
+    }
 
     // After-action report: AI draft, suggested actions, sign-off, close.
     const screen = page.locator('[data-incident-screen]');
@@ -591,6 +598,13 @@ test.describe('incident mode', () => {
     const menu = page.getByRole('dialog', { name: /milestones/ });
     const item = menu.getByRole('listitem').filter({ hasText: 'Status update' });
     await expect(item).toContainText('Due soon');
+    // A comms milestone is done with the text that was sent (plan D2).
+    await item.getByRole('button', { name: 'Mark done' }).click();
+    await item.getByRole('button', { name: 'Mark done' }).click();
+    await expect(item.getByRole('alert')).toContainText('Attach the sent text');
+    await item
+      .getByLabel('Sent text for Status update')
+      .fill('Posted: array failover, next update 15:00Z');
     await item.getByRole('button', { name: 'Mark done' }).click();
     await expect(menu).toContainText('No milestones due right now.');
     await expect(pill).not.toHaveAttribute('data-attention');

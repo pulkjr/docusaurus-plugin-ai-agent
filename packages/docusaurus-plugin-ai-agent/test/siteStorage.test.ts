@@ -28,6 +28,8 @@ import {
   createIncidentStorage,
   INCIDENT_PREFIX,
   INCIDENT_VERSION,
+  migrateIncidentV4,
+  utcStamp,
   type Incident,
 } from '../src/client/incident.js';
 import { CHAT_PREFIX, CHAT_VERSION, createChatStorage, type Chat } from '../src/client/chats.js';
@@ -184,7 +186,13 @@ describe('record versions', () => {
     const files = [
       `${kind}.v0.json`,
       ...(kind === 'incident'
-        ? ['incident.v1.json', 'incident.v2.json', 'incident.v3.json', 'incident.v3-extended.json']
+        ? [
+            'incident.v1.json',
+            'incident.v2.json',
+            'incident.v3.json',
+            'incident.v3-extended.json',
+            'incident.v4.json',
+          ]
         : []),
       ...(kind === 'run' ? ['run.v1.json'] : []),
       `${kind}.v99.json`,
@@ -253,13 +261,20 @@ describe('incident v3 fixtures, plain and with the plan D fields (S0)', () => {
     const { stored, ls, s } = load('incident.v3.json');
     expect(stored.v).toBe(3);
     const inc = s.load(stored.id)!;
-    expect(inc).toEqual(stored);
+    // Loading migrates it (plan D1): nothing confirmed the default times, so they move to unconfirmed.
+    expect(inc).toEqual(migrateIncidentV4(stored));
+    expect(inc.milestones).toEqual({ declared: stored.milestones.declared });
+    expect(inc.unconfirmedMilestones).toEqual({
+      impactStart: stored.milestones.impactStart,
+      detected: stored.milestones.detected,
+    });
     s.save(inc);
     const saved = JSON.parse(ls.getItem(INCIDENT_PREFIX + stored.id)!) as Incident;
     expect(saved.v).toBe(INCIDENT_VERSION);
-    const { v: _a, ...before } = stored;
+    const { v: _a, ...before } = migrateIncidentV4(stored);
     const { v: _b, ...after } = saved;
     expect(after).toEqual(before);
+    expect(saved.entries).toEqual(stored.entries); // no entry is changed or lost
     expect(saved.entries.some((e) => e.citedUrls && e.indexVersion)).toBe(true);
     expect(saved.pages?.[0]?.revision).toBeDefined();
   });
@@ -275,7 +290,63 @@ describe('incident v3 fixtures, plain and with the plan D fields (S0)', () => {
     expect(stored.entries.some((e) => e.change)).toBe(true);
     expect(stored.entries.every((e) => typeof e.utcOffsetMinutes === 'number')).toBe(true);
     s.save(s.load(stored.id)!);
+    expect(JSON.parse(ls.getItem(INCIDENT_PREFIX + stored.id)!)).toEqual({ ...stored, v: 4 });
+  });
+
+  it('a v4 record with every field set loads unchanged and saves back identical', () => {
+    const { stored, ls, s } = load('incident.v4.json');
+    expect(stored.v).toBe(4);
+    expect(stored.unconfirmedMilestones).toBeDefined();
+    expect(stored.milestones.impactStart && stored.milestones.detected).toBeTruthy();
+    expect(s.load(stored.id)).toEqual(stored);
+    s.save(s.load(stored.id)!);
     expect(JSON.parse(ls.getItem(INCIDENT_PREFIX + stored.id)!)).toEqual(stored);
+  });
+
+  it('a v3 time confirmed by an unstruck entry survives the load; a struck one does not', () => {
+    const v3 = JSON.parse(fixture('incident.v3.json')) as Incident;
+    const at = v3.milestones.impactStart!;
+    const entry = (struck: boolean) => ({
+      id: 'sys-ms',
+      at,
+      recordedAt: at,
+      actor: 'Ana',
+      category: 'detection' as const,
+      source: 'system' as const,
+      text: `Impact started at ${utcStamp(at)}.`,
+      ...(struck ? { struck: { at, actor: 'Bo' } } : {}),
+    });
+    for (const struck of [false, true]) {
+      const ls = new MemStorage();
+      ls.setItem(
+        INCIDENT_PREFIX + v3.id,
+        JSON.stringify({ ...v3, entries: [...v3.entries, entry(struck)] }),
+      );
+      const inc = createIncidentStorage(ls).load(v3.id)!;
+      expect(inc.milestones.impactStart).toBe(struck ? undefined : at);
+      expect(inc.unconfirmedMilestones?.impactStart).toBe(struck ? at : undefined);
+      expect(inc.unconfirmedMilestones?.detected).toBe(v3.milestones.detected);
+    }
+  });
+
+  it('a stored 0 counts as unset and is not kept', () => {
+    const v3 = JSON.parse(fixture('incident.v3.json')) as Incident;
+    const ls = new MemStorage();
+    ls.setItem(
+      INCIDENT_PREFIX + v3.id,
+      JSON.stringify({ ...v3, milestones: { ...v3.milestones, impactStart: 0, detected: 0 } }),
+    );
+    const inc = createIncidentStorage(ls).load(v3.id)!;
+    expect(inc.milestones).toEqual({ declared: v3.milestones.declared });
+    expect(inc.unconfirmedMilestones).toBeUndefined();
+  });
+
+  it('a record taken from a site backup (raw, unmigrated) migrates the same way as a load', () => {
+    // There is no restore path yet: a backup is read-only. Whatever restores one must call migrateIncidentV4.
+    const v3 = JSON.parse(fixture('incident.v3.json')) as Incident;
+    const ls = new MemStorage();
+    ls.setItem(INCIDENT_PREFIX + v3.id, JSON.stringify(v3));
+    expect(migrateIncidentV4(v3)).toEqual(createIncidentStorage(ls).load(v3.id));
   });
 });
 

@@ -31,5 +31,5 @@ test('strike, restore and strike again all appear in the strike history', async 
   const stored = await page.evaluate(
     () => Object.entries(localStorage).find(([k]) => k.startsWith('ai-agent@/:incident:'))?.[1],
   );
-  expect(JSON.parse(stored!)).toMatchObject({ v: 3 });
+  expect(JSON.parse(stored!)).toMatchObject({ v: 4 });
 });

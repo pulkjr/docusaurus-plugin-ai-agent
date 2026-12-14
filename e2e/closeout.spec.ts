@@ -20,6 +20,18 @@ async function declare(page: Page, title: string) {
   await expect(page.getByRole('tab', { name: 'Timeline' })).toBeVisible();
 }
 
+/** Confirm when impact started and when it was detected (a new incident leaves both unconfirmed). */
+async function confirmTimes(page: Page) {
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  const at = new Date(Date.now() - 20 * 60_000).toISOString().slice(0, 16).replace('T', ' ');
+  for (const label of [/^Impact started/, /^Detected/]) {
+    const field = page.getByLabel(label);
+    await field.fill(at);
+    await field.blur();
+    await expect(field).toHaveValue(at);
+  }
+}
+
 test.describe('closing an incident', () => {
   test('false positive: closed with a reason from the header, kept, left out of trends', async ({
     page,
@@ -53,13 +65,17 @@ test.describe('closing an incident', () => {
     await declare(page, 'Storage latency');
     await page.getByRole('tab', { name: /After-action report/ }).click();
     await page.getByRole('radio', { name: /Review done elsewhere/ }).check();
-    await expect(page.getByText('To close: 0 of 2 done')).toBeVisible();
+    await expect(page.getByText('To close: 0 of 3 done')).toBeVisible();
+    await expect(page.getByText('Confirm when impact started')).toBeVisible();
+    await confirmTimes(page);
+    await page.getByRole('tab', { name: /After-action report/ }).click();
+    await expect(page.getByText('To close: 1 of 3 done')).toBeVisible();
     await page
       .locator('section', { has: page.locator('#aar-close') })
       .getByRole('button', { name: 'Mark resolved now' })
       .click();
     await page.getByLabel('Link to the review').fill('https://wiki.example.com/aar/42');
-    await expect(page.getByText('To close: 2 of 2 done')).toBeVisible();
+    await expect(page.getByText('To close: 3 of 3 done')).toBeVisible();
     await page.getByRole('button', { name: 'Close incident' }).click();
     await expect(page.getByText('Closed (review held elsewhere)').first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'https://wiki.example.com/aar/42' })).toBeVisible();
@@ -71,7 +87,7 @@ test.describe('closing an incident', () => {
     await setup(page);
     await declare(page, 'vCenter down');
     await page.getByRole('tab', { name: /After-action report/ }).click();
-    await expect(page.getByText('To close: 2 of 7 done')).toBeVisible();
+    await expect(page.getByText('To close: 2 of 8 done')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close incident' })).toBeDisabled();
     // "Go to" for the impact switches to the timeline tab's impact field.
     const impactRow = page.getByRole('listitem').filter({ hasText: 'Describe the business' });

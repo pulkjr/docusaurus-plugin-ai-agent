@@ -51,7 +51,12 @@ describe('clipChange', () => {
 });
 
 describe('migrateIncidentV4', () => {
-  const v3 = (): Incident => ({ ...createIncident({ title: 'T', at: T0 - 10 * MIN }, 'Ana', T0) });
+  // A record as v3 wrote it: impact start and detected defaulted to the declared-at time.
+  const v3 = (): Incident => ({
+    ...createIncident({ title: 'T', at: T0 - 10 * MIN }, 'Ana', T0),
+    v: 3,
+    milestones: { impactStart: T0 - 10 * MIN, detected: T0 - 10 * MIN, declared: T0 },
+  });
 
   it('moves the default impact start and detected time to unconfirmed, keeping declared', () => {
     const inc = { ...v3(), v: 3 };
@@ -236,7 +241,7 @@ describe('merge rules for v4 fields', () => {
   });
 
   it('re-importing the same v4 export is a no-op', () => {
-    const v4 = fixture('incident.v3-extended.json');
+    const v4 = { ...fixture('incident.v3-extended.json'), v: 4 };
     const parsed = parseIncidentExport(JSON.stringify(incidentExport(v4, 'https://s/', T0)));
     if ('error' in parsed) throw new Error(parsed.error);
     const r = merge(v4, parsed.incident);
@@ -248,7 +253,7 @@ describe('merge rules for v4 fields', () => {
   it('importing an older v3 export into the v4 record of the same incident is no conflict', () => {
     const v3 = fixture('incident.v3.json');
     const v4: Incident = {
-      ...v3,
+      ...migrateIncidentV4(v3),
       v: 4,
       itsm: { incident: 'INC1', change: ['CHG1'] },
       previousClosures: [closure('c1')],
@@ -266,7 +271,7 @@ describe('merge rules for v4 fields', () => {
     const r = merge(v3, v4);
     expect(r.incident.itsm?.change).toEqual(['CHG0012345', 'CHG0012346']);
     expect(r.incident.previousClosures).toHaveLength(1);
-    expect(r.incident.v).toBe(3);
+    expect(r.incident.v).toBe(4); // the local record was migrated before the merge
   });
 });
 

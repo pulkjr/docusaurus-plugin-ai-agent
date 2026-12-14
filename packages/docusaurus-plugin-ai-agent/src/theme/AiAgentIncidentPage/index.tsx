@@ -151,7 +151,8 @@ function DeclareForm() {
 function Row({ inc, now, all }: { inc: Incident; now: number; all: Incident[] }) {
   const { incident } = useAiConfig();
   const status = statusOf(inc);
-  const start = inc.milestones.impactStart ?? inc.createdAt;
+  const impactKnown = inc.milestones.impactStart !== undefined;
+  const start = inc.milestones.impactStart ?? inc.milestones.declared ?? inc.createdAt;
   const end = inc.milestones.resolved ?? (status === 'closed' ? inc.closedAt : undefined);
   return (
     <li className={styles.row} data-status={status}>
@@ -164,7 +165,8 @@ function Row({ inc, now, all }: { inc: Incident; now: number; all: Incident[] })
           <span className={styles.kindBadge}>{CLOSURE_LABEL[closureOf(inc).kind]}</span>
         )}
         <span className={styles.muted}>
-          {inc.ref} · started {utcStamp(start)} · {statusText(inc, all)} ·{' '}
+          {inc.ref} · {impactKnown ? 'started' : 'declared'} {utcStamp(start)}
+          {impactKnown ? '' : ' (impact start unconfirmed)'} · {statusText(inc, all)} ·{' '}
           {end ? `lasted ${formatDuration(end - start)}` : `${formatDuration(now - start)} so far`}
         </span>
       </div>
@@ -184,7 +186,12 @@ function Trends({ closed, excluded }: { closed: Incident[]; excluded: number }) 
         {(Object.keys(METRIC_LABEL) as (keyof Metrics)[]).map((k) => (
           <div key={k}>
             <dt>{METRIC_LABEL[k].replace('Time to', 'Mean time to').replace('(T', '(MT')}</dt>
-            <dd>{mean[k] !== undefined ? formatDuration(mean[k]!) : '—'}</dd>
+            <dd>
+              {mean[k] !== undefined ? formatDuration(mean[k]!) : '—'}
+              {mean.unconfirmed[k] > 0 && (
+                <span className={styles.muted}> ({mean.unconfirmed[k]} unconfirmed)</span>
+              )}
+            </dd>
           </div>
         ))}
       </dl>
@@ -243,7 +250,11 @@ function IncidentList() {
         </section>
       )}
       <Trends
-        closed={closed.filter((i) => countsInTrends(i) && metrics(i).ttr !== undefined)}
+        closed={closed.filter(
+          (i) =>
+            countsInTrends(i) &&
+            (metrics(i).ttr !== undefined || metrics(i).unconfirmed.includes('ttr')),
+        )}
         excluded={closed.filter((i) => !countsInTrends(i)).length}
       />
       {closed.length > 0 && (

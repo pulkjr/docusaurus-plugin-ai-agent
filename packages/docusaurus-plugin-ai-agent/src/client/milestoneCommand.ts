@@ -1,5 +1,5 @@
 import type { Incident } from './incident.js';
-import { findRule, milestoneRulesOf } from './milestoneRules.js';
+import { findRule, milestoneRulesOf, needsSentText } from './milestoneRules.js';
 import { incidents } from './useIncidents.js';
 
 /**
@@ -26,12 +26,21 @@ export function milestoneCommand(
   if (cmd === 'skip' && !found.rest) {
     return { ok: false, hint: `Say why: /skip ${found.rule.label.toLowerCase()} <reason>` };
   }
+  // A comms milestone is only done with the text that was sent (plan D2).
+  const sentText = cmd === 'done' && needsSentText(found.rule);
+  if (sentText && !found.rest) {
+    return {
+      ok: false,
+      hint: `Attach the sent text: /done ${found.rule.label.toLowerCase()} <the text you sent>`,
+    };
+  }
   if (!incidents.actor()) return { ok: false, hint: 'Set your name on the incident page first.' };
   const ok = incidents.markMilestone(
     inc.id,
     found.rule.id,
     cmd === 'done' ? 'done' : 'waived',
-    found.rest || undefined,
+    sentText ? undefined : found.rest || undefined,
+    sentText ? found.rest : undefined,
   );
   return ok
     ? {

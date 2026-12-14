@@ -7,6 +7,7 @@ import type { Incident } from '../../client/incident.js';
 import {
   DUE_STATE_LABEL,
   dueText,
+  needsSentText,
   type MilestoneDue,
   type MilestoneRule,
 } from '../../client/milestoneRules.js';
@@ -35,12 +36,17 @@ export default function MilestoneItem({
   const { aiEnabled, openIncidentChat, setDraft } = useAgent();
   const [skipping, setSkipping] = useState(false);
   const [reason, setReason] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState('');
   const [error, setError] = useState('');
   const skill = rule?.action?.skill
     ? skills.find((s) => s.command === rule.action!.skill)
     : undefined;
   const href = rule?.action?.href;
   const reasonId = `ms-reason-${due.ruleId}-${due.n}`;
+  const sentId = `ms-sent-${due.ruleId}-${due.n}`;
+  // A comms milestone is done with the text that was sent (plan D2).
+  const needsText = rule ? needsSentText(rule) : false;
 
   const mark = (action: 'done' | 'waived') => {
     if (action === 'waived' && !reason.trim()) {
@@ -51,11 +57,16 @@ export default function MilestoneItem({
       setError('Set your name on the incident first.');
       return;
     }
+    if (action === 'done' && needsText && !sent.trim()) {
+      setError('Attach the sent text: paste what was posted or emailed.');
+      return;
+    }
     const ok = incidents.markMilestone(
       inc.id,
       due.ruleId,
       action,
       action === 'waived' ? reason : undefined,
+      action === 'done' && needsText ? sent : undefined,
     );
     if (!ok) {
       // Keep the form and the reason so nothing typed is lost.
@@ -63,7 +74,9 @@ export default function MilestoneItem({
       return;
     }
     setSkipping(false);
+    setSending(false);
     setReason('');
+    setSent('');
     setError('');
   };
 
@@ -77,7 +90,41 @@ export default function MilestoneItem({
       </div>
       <p className={styles.msWhen}>{dueText(due, now)}</p>
       {rule?.description && <p className={styles.msDesc}>{rule.description}</p>}
-      {skipping ? (
+      {due.note && <p className={styles.msDesc}>{due.note}</p>}
+      {sending ? (
+        <form
+          className={styles.msSkip}
+          onSubmit={(e) => {
+            e.preventDefault();
+            mark('done');
+          }}
+        >
+          <label htmlFor={sentId}>Sent text for {due.label}</label>
+          <textarea
+            id={sentId}
+            className={styles.control}
+            value={sent}
+            placeholder="Paste what was posted or emailed"
+            onChange={(e) => setSent(e.target.value)}
+            autoFocus
+            rows={4}
+            maxLength={4000}
+            aria-invalid={error ? true : undefined}
+          />
+          <Button type="submit" variant="primary">
+            Mark done
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setSending(false);
+              setError('');
+            }}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : skipping ? (
         <form
           className={styles.msSkip}
           onSubmit={(e) => {
@@ -106,7 +153,7 @@ export default function MilestoneItem({
         </form>
       ) : (
         <div className={styles.msActions}>
-          <Button variant="primary" onClick={() => mark('done')}>
+          <Button variant="primary" onClick={() => (needsText ? setSending(true) : mark('done'))}>
             Mark done
           </Button>
           <Button onClick={() => setSkipping(true)}>Skip…</Button>

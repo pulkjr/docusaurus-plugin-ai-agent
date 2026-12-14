@@ -1,0 +1,233 @@
+{
+  "id": "fixture-incident-v4",
+  "ref": "INC-20261103-1700",
+  "title": "vCenter down",
+  "severity": "SEV1",
+  "services": "vCenter",
+  "impact": "Admins cannot manage VMs.",
+  "roles": {
+    "ic": "Ana"
+  },
+  "milestones": {
+    "impactStart": 1793713800000,
+    "detected": 1793713900000,
+    "declared": 1793714400000
+  },
+  "entries": [
+    {
+      "id": "mxm0outl-2vipu",
+      "at": 1793713800000,
+      "recordedAt": 1793714400000,
+      "actor": "Ana",
+      "category": "detection",
+      "source": "human",
+      "text": "vSphere client 503",
+      "struck": {
+        "at": 1793714460000,
+        "actor": "Bo",
+        "reason": "wrong host"
+      },
+      "strikes": [
+        {
+          "at": 1793714460000,
+          "actor": "Bo",
+          "action": "strike",
+          "reason": "wrong host"
+        }
+      ],
+      "utcOffsetMinutes": -300
+    },
+    {
+      "id": "mxm0outl-1sg7q",
+      "at": 1793714400000,
+      "recordedAt": 1793714400000,
+      "actor": "Ana",
+      "category": "triage",
+      "source": "system",
+      "text": "Incident declared (SEV1), Ana is incident commander.",
+      "utcOffsetMinutes": -300
+    },
+    {
+      "id": "mxm0outl-5agent",
+      "at": 1793714700000,
+      "recordedAt": 1793714700000,
+      "actor": "Ana",
+      "category": "note",
+      "source": "agent",
+      "text": "Q: how do I restart vpxd?",
+      "detail": "Run service-control --start vpxd.",
+      "persona": {
+        "id": "ops",
+        "name": "Ops"
+      },
+      "citedUrls": ["/docs/p/restart", "/docs/p/check#verify"],
+      "indexVersion": "abc123def456",
+      "utcOffsetMinutes": -300
+    },
+    {
+      "id": "mxm0outl-6note",
+      "at": 1793714800000,
+      "recordedAt": 1793714800000,
+      "actor": "Ana",
+      "category": "note",
+      "source": "human",
+      "text": "Cmdlet renamed",
+      "annotation": {
+        "kind": "improvement",
+        "pageUrl": "/docs/p/check",
+        "pageTitle": "Check",
+        "anchor": {
+          "headingId": "verify",
+          "blockIndex": 2
+        },
+        "stepN": 1,
+        "revision": {
+          "commit": "a1b2c3d",
+          "lastUpdatedAt": "2026-12-01T10:00:00.000Z"
+        }
+      },
+      "struck": {
+        "at": 1793714900000,
+        "actor": "Bo"
+      },
+      "strikes": [
+        {
+          "at": 1793714900000,
+          "actor": "Bo",
+          "action": "strike"
+        }
+      ],
+      "utcOffsetMinutes": -300
+    },
+    {
+      "id": "mxm0outl-3yp7c",
+      "at": 1793714940000,
+      "recordedAt": 1793714940000,
+      "actor": "Ana",
+      "category": "mitigation",
+      "source": "human",
+      "text": "Restarted vpxd",
+      "detail": "service-control --start vpxd\nOK",
+      "utcOffsetMinutes": -300
+    },
+    {
+      "id": "mxm0outn-7chg",
+      "at": 1793715000000,
+      "recordedAt": 1793715000000,
+      "actor": "Ana",
+      "category": "triage",
+      "source": "system",
+      "text": "Severity changed from SEV2 to SEV1.",
+      "utcOffsetMinutes": -300,
+      "change": {
+        "field": "severity",
+        "old": "SEV2",
+        "new": "SEV1",
+        "reason": "Customer data at risk"
+      }
+    },
+    {
+      "id": "mxm0outn-8chg",
+      "at": 1793716000000,
+      "recordedAt": 1793716000000,
+      "actor": "Bo",
+      "category": "triage",
+      "source": "system",
+      "text": "ITSM change reference added.",
+      "utcOffsetMinutes": 120,
+      "change": {
+        "field": "itsm.change",
+        "old": null,
+        "new": "CHG0012345"
+      }
+    },
+    {
+      "id": "mxm0outm-4it97",
+      "at": 1793718000000,
+      "recordedAt": 1793718000000,
+      "actor": "Ana",
+      "category": "resolution",
+      "source": "system",
+      "text": "Incident closed; after-action report complete.",
+      "utcOffsetMinutes": -300
+    }
+  ],
+  "actions": [
+    {
+      "id": "act-1",
+      "text": "Add a vpxd health alert",
+      "owner": "Bo",
+      "priority": "P2",
+      "done": false,
+      "createdAt": 1793717000000
+    },
+    {
+      "id": "act-2",
+      "text": "Remove the stale runbook",
+      "owner": "Ana",
+      "priority": "P3",
+      "done": false,
+      "createdAt": 1793717100000,
+      "removedAt": 1793717500000,
+      "removedBy": "Bo"
+    }
+  ],
+  "escalations": [],
+  "review": {
+    "draft": "## Summary\nvpxd stopped.",
+    "draftedAt": 1793717200000,
+    "draftModel": "mock-model",
+    "draftedBy": "Ana",
+    "lastEditedBy": "Ana",
+    "lastEditedAt": 1793717300000,
+    "reviewedAt": 1793717900000,
+    "reviewedBy": "Ana",
+    "signoffOverride": {
+      "reason": "Only one person was on call.",
+      "by": "Ana",
+      "at": 1793717900000
+    }
+  },
+  "createdAt": 1793714400000,
+  "updatedAt": 1793718000000,
+  "closedAt": 1793718000000,
+  "closedBy": "Ana",
+  "closure": {
+    "kind": "complete"
+  },
+  "v": 4,
+  "pages": [
+    {
+      "url": "/docs/p",
+      "title": "Restart vpxd",
+      "kind": "procedure",
+      "pinnedAt": 1793714500000,
+      "pinnedBy": "Ana",
+      "revision": {
+        "commit": "a1b2c3d",
+        "lastUpdatedAt": "2026-12-01T10:00:00.000Z"
+      }
+    }
+  ],
+  "unconfirmedMilestones": {
+    "detected": 1793713800000
+  },
+  "itsm": {
+    "incident": "INC0098765",
+    "change": ["CHG0012345", "CHG0012346"],
+    "problem": "PRB0004321",
+    "changeRelated": "yes"
+  },
+  "previousClosures": [
+    {
+      "id": "pc-1",
+      "kind": "external",
+      "externalRef": "WIKI-42",
+      "reason": "Reviewed elsewhere",
+      "closedAt": 1793716500000,
+      "closedBy": "Ana",
+      "reopenedAt": 1793716800000,
+      "reopenedBy": "Bo"
+    }
+  ]
+}

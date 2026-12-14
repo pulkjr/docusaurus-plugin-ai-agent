@@ -19,7 +19,12 @@ import {
   type NewEntry,
   type Severity,
 } from './incident.js';
-import { milestoneRulesOf, resolveMilestoneRules, type MilestoneRule } from './milestoneRules.js';
+import {
+  milestoneRulesOf,
+  needsSentText,
+  resolveMilestoneRules,
+  type MilestoneRule,
+} from './milestoneRules.js';
 import type { IncidentOptions } from '../shared/types.js';
 import { onSiteStorage, siteStorage } from './siteStorage.js';
 import { mergeIncident, type IncidentMerge } from './importMerge.js';
@@ -152,15 +157,27 @@ export const incidents = {
     );
   },
   /** Mark a milestone done or skipped (a skip needs a reason). */
-  markMilestone(id: string, ruleId: string, action: 'done' | 'waived', reason?: string): boolean {
+  markMilestone(
+    id: string,
+    ruleId: string,
+    action: 'done' | 'waived',
+    reason?: string,
+    /** The text that was sent: a comms rule is only done with it (plan D2). */
+    sent?: string,
+  ): boolean {
     let ok = false;
     incidents.update(id, (i) => {
       const rule = milestoneRulesOf(i).find((r) => r.id === ruleId);
       if (!rule) return i;
+      if (action === 'done' && needsSentText(rule) && !sent?.trim()) return i;
       const next = markMilestone(
         i,
         rule,
-        { action, ...(reason ? { reason } : {}) },
+        {
+          action,
+          ...(reason ? { reason } : {}),
+          ...(action === 'done' && sent?.trim() ? { detail: sent } : {}),
+        },
         snapshot.actor,
       );
       ok = next !== i;
