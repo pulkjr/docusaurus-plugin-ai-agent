@@ -288,13 +288,21 @@ const NOT_NOW = /\b(?:not|no|yet|will|to be|going to|shortly|soon)\b|n't/i;
 const SENT =
   /\b(?:posted|sent|emailed|published|notified|shared|updated|informed|messaged|paged|broadcast)\b/i;
 
-/** Something was sent (a clause with a past-tense send verb that is not itself a promise). */
-const hasSentClause = (t: string): boolean =>
-  t
-    .split(/[.!?;\n,]+|\s[-\u2013]\s|\sand\s/i)
-    .some((c) => SENT.test(c) && !NOT_NOW.test(c) && !PROMISE.test(c));
+/** The words just before the first send verb: "Update not sent", "haven't emailed", "will be updated". */
+const lead = (c: string): string | undefined => {
+  const m = SENT.exec(c);
+  if (!m) return undefined;
+  return c.slice(0, m.index).trim().split(/\s+/).slice(-3).join(' ');
+};
 
-/** Nothing was sent: every sentence only says something is coming. */
+/** Something was sent (a clause with a past-tense send verb, not negated or future before it). */
+const hasSentClause = (t: string): boolean =>
+  t.split(/[.!?;:()\n,]+|\s[-\u2013]\s|\sand\s/i).some((c) => {
+    const before = lead(c);
+    return before !== undefined && !NOT_NOW.test(before) && !PROMISE.test(c);
+  });
+
+/** Nothing was sent: every sentence only says something is coming (or was not sent). */
 const onlyPromises = (t: string): boolean => {
   if (hasSentClause(t)) return false;
   const parts = t
@@ -303,9 +311,7 @@ const onlyPromises = (t: string): boolean => {
     .filter(Boolean);
   return (
     parts.length > 0 &&
-    parts.every(
-      (x) => PROMISE.test(x) || FUTURE_PASSIVE.test(x) || (SENT.test(x) && NOT_NOW.test(x)),
-    )
+    parts.every((x) => PROMISE.test(x) || FUTURE_PASSIVE.test(x) || lead(x) !== undefined)
   );
 };
 

@@ -273,10 +273,17 @@ describe('N1: promises and negations do not count as sent', () => {
     'Update not sent yet',
     "Haven't emailed leadership yet, will send soon",
   ])('does not count %s', (t) => expect(status(t)).toBe(0));
-  it.each(['Update posted at 14:02Z', 'Posted status to Teams, will post again at 15:00'])(
-    'counts %s',
-    (t) => expect(status(t)).toBeGreaterThan(0),
-  );
+  it.each([
+    'Posted: no change since the last update',
+    'Emailed leadership: still no root cause',
+    'Posted update to #outage (no ETA yet)',
+    'Updated status page: service not yet restored',
+    'Sent update: no customer impact',
+    'Notified on-call, no customer impact yet',
+    'Posted update; next one will be sent at 15:00',
+    'Update posted at 14:02Z',
+    'Posted status to Teams, will post again at 15:00',
+  ])('counts %s', (t) => expect(status(t)).toBeGreaterThan(0));
 });
 
 describe('N2: an entry without recordedAt does not block later decisions', () => {
