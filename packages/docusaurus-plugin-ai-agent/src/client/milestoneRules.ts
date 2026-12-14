@@ -277,8 +277,17 @@ export const needsSentText = (rule: Pick<MilestoneRule, 'satisfiedBy'>): boolean
 const PROMISE =
   /\b(?:will|won'?t|going to|about to|gonna|to be|plan(?:s|ning)? to|need(?:s)? to|should|shall)\s+(?:\w+\s+){0,3}?(?:post(?:ed)?|send|sent|email(?:ed)?|publish(?:ed)?|update|share|notify|announce)\b|\b(?:post|send|email|update)(?:ing)?\s+(?:\w+\s+){0,2}?(?:soon|shortly|later|in \d+)\b|\bwill follow\b/i;
 
-/** Every sentence only says something is coming: it is not itself a sent update. */
+/** A past-tense send verb: something was sent, whatever else the note promises. */
+const SENT =
+  /\b(?:posted|sent|emailed|published|notified|shared|updated|informed|messaged|paged|broadcast)\b/i;
+
+/** Something was sent (a clause with a past-tense send verb that is not itself a promise). */
+const hasSentClause = (t: string): boolean =>
+  t.split(/[.!?;\n,]+|\s[-\u2013]\s|\sand\s/i).some((c) => SENT.test(c) && !PROMISE.test(c));
+
+/** Nothing was sent: every sentence only says something is coming. */
 const onlyPromises = (t: string): boolean => {
+  if (hasSentClause(t)) return false;
   const parts = t
     .split(/[.!?;\n]+/)
     .map((x) => x.trim())
@@ -342,7 +351,15 @@ function completionsFor(
   }
   for (const x of escalationsOf(inc)) {
     if (rule.satisfiedBy.escalationKinds.includes(x.kind)) {
-      out.push({ at: x.escalatedAt, waived: false, escalationId: x.id, by: x.by });
+      // The time it was logged, not the time typed (older ones have none: as before).
+      const rec = x.recordedAt ?? x.escalatedAt;
+      out.push({
+        at: rec,
+        ...(isBackfilled({ at: x.escalatedAt, recordedAt: rec }) ? { backdated: true } : {}),
+        waived: false,
+        escalationId: x.id,
+        by: x.by,
+      });
     }
   }
   return { comps: out.sort((a, b) => a.at - b.at), textless };

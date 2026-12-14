@@ -154,14 +154,15 @@ export function acceptHandover(
   const id = acceptanceId(handoverId, name);
   if (inc.entries.some((e) => e.id === id)) return inc;
   const outgoing = String(from.change?.old ?? from.actor);
+  const shown = name.length > 80 ? name.slice(0, 79) + '…' : name; // same clip as setRole
   const withRole = setRole(inc, 'ic', name, name, now);
   const out = addEntry(
     withRole,
     {
       category: 'triage',
-      text: `${name} accepted handover from ${outgoing}.`,
+      text: `${shown} accepted handover from ${outgoing}.`,
       source: 'system',
-      change: { field: 'handover', old: outgoing, new: name, reason: handoverId },
+      change: { field: 'handover', old: outgoing, new: shown, reason: handoverId },
     },
     name,
     // A millisecond later than the role entry, so merged copies keep the same order.

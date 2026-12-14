@@ -196,7 +196,13 @@ describe('merge rules for v4 fields', () => {
     const o2 = { reason: 'Alone on shift', by: 'Bo', at: T0 + 3 * MIN };
     const l = {
       ...local(),
-      review: { draft: '', draftedBy: 'Ana', signoffOverride: o1 },
+      review: {
+        draft: '',
+        draftedBy: 'Ana',
+        reviewedAt: o1.at,
+        reviewedBy: 'Ana',
+        signoffOverride: o1,
+      },
     };
     const i = {
       ...local(),
@@ -205,6 +211,8 @@ describe('merge rules for v4 fields', () => {
         draftedBy: 'Ana',
         lastEditedBy: 'Bo',
         lastEditedAt: T0,
+        reviewedAt: o2.at,
+        reviewedBy: 'Bo',
         signoffOverride: o2,
       },
     };
@@ -213,6 +221,7 @@ describe('merge rules for v4 fields', () => {
       draftedBy: 'Ana',
       lastEditedBy: 'Bo',
       lastEditedAt: T0,
+      reviewedBy: 'Bo',
       signoffOverride: o2,
     });
     expect(r.conflicts).toEqual([]);

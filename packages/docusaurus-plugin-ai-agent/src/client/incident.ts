@@ -18,6 +18,7 @@
  * Pure functions + a thin Storage wrapper: no React, easy to test.
  */
 import { isHttpUrl } from './urls.js';
+import { maskSecrets } from './redact.js';
 import { revisionOf } from './revision.js';
 import type { DocRevision } from '../shared/types.js';
 import type { MilestoneRule } from './milestoneRules.js';
@@ -270,6 +271,8 @@ export interface Escalation {
   priority?: string;
   by: string;
   escalatedAt: number;
+  /** When it was logged (escalatedAt may be typed earlier). Older escalations have none. */
+  recordedAt?: number;
   /** They picked it up and started working it. */
   engagedAt?: number;
   /** Escalation ended (handed back, resolved, or no longer needed). */
@@ -870,7 +873,7 @@ export function signoffNeedsOverride(review: Review, signer: string): boolean {
 
 /** A value shown inside an audit entry's sentence: one line, short, "(none)" when empty. */
 const brief = (v: string | number | null | undefined, n = 120): string => {
-  const t = String(v ?? '')
+  const t = maskSecrets(String(v ?? ''))
     .replace(/\s+/g, ' ')
     .trim();
   return t ? `“${clip(t, n)}”` : '(none)';
@@ -1027,7 +1030,7 @@ export function migrateIncidentV4(inc: Incident): Incident {
   // "Done" marks from before the sent text was required keep counting, flagged (no rule lookup:
   // rules can change, and the flag only matters where a rule needs sent text).
   const entries = inc.entries.map((e) =>
-    !e.struck && e.milestone?.action === 'done' && !e.detail?.trim() && !e.milestone.legacyNoText
+    e.milestone?.action === 'done' && !e.detail?.trim() && !e.milestone.legacyNoText
       ? { ...e, milestone: { ...e.milestone, legacyNoText: true } }
       : e,
   );
@@ -1551,6 +1554,7 @@ export function addEscalation(
     reason: clip(e.reason?.trim() ?? '', 1000),
     by: actor.trim() || 'Unknown',
     escalatedAt: at,
+    recordedAt: now,
   };
   if (e.reference?.trim()) esc.reference = clip(e.reference.trim(), 80);
   if (e.contact?.trim()) esc.contact = clip(e.contact.trim(), 200);

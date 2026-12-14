@@ -32,6 +32,7 @@ import {
   utcStamp,
   type Incident,
   type Milestone,
+  type Review,
   type Role,
   type TimelineEntry,
 } from './incident.js';
@@ -312,6 +313,9 @@ export function restoreMasked<T>(imported: T, local: unknown): T {
   return imported;
 }
 
+const laterDecision = (a: TimelineEntry, b: TimelineEntry): boolean =>
+  a.recordedAt !== b.recordedAt ? a.recordedAt > b.recordedAt : a.id > b.id;
+
 export function mergeIncident(
   local: Incident | undefined,
   imported: Incident,
@@ -354,19 +358,26 @@ export function mergeIncident(
     'roles.',
     (k) => ROLE_LABEL[k as Role] ?? k,
   );
-  // An accepted handover decides the incident commander (plan D6). Either copy may carry the
-  // acceptance entry that moves the role from the other copy's value to its own: the moved-to
-  // value wins and no conflict is logged (so a stale file imported again is a no-op).
+  // The latest IC decision on the merged timeline decides the commander (plan D6): a role change
+  // or an accepted handover. A stale file imported again therefore cannot undo a later handback,
+  // and a manual change after an acceptance is not lost. Without a decision (or when both copies
+  // already agree) the plain field merge above stands, conflict included.
   const ic = imported.roles?.ic;
   const localIc = local.roles.ic;
   if (ic && localIc && ic !== localIc) {
-    const moved = (entries: TimelineEntry[], from: string, to: string) =>
-      entries.some(
-        (e) => e.change?.field === 'handover' && e.change.old === from && e.change.new === to,
-      );
-    const forward = moved(imported.entries, localIc, ic);
-    if (forward || moved(local.entries, ic, localIc)) {
-      if (forward) out.roles = { ...out.roles, ic };
+    const seen = new Set<string>();
+    let latest: TimelineEntry | undefined;
+    for (const e of [...local.entries, ...(imported.entries ?? [])]) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      const c = e.change;
+      if (!c || !c.new) continue;
+      if (c.field !== 'roles.ic' && c.field !== 'handover') continue;
+      if (!latest || laterDecision(e, latest)) latest = e;
+    }
+    const decided = latest?.change?.new;
+    if (typeof decided === 'string' && decided) {
+      out.roles = { ...out.roles, ic: decided };
       const at = conflicts.findIndex((c) => c.field === 'roles.ic');
       if (at >= 0) conflicts.splice(at, 1);
     }
@@ -412,14 +423,29 @@ export function mergeIncident(
     conflicts,
     'review.',
     (k) => REVIEW_LABEL[k] ?? k,
-    ['signoffOverride'],
+    ['reviewedAt', 'reviewedBy', 'signoffOverride'],
   );
-  // Two overrides: the earlier one stays (this browser's, when both are at the same time).
-  const overrides = [local.review.signoffOverride, imported.review?.signoffOverride].filter(
-    (o): o is NonNullable<typeof o> => !!o,
-  );
-  if (overrides.length) {
-    out.review.signoffOverride = overrides.reduce((a, b) => (b.at < a.at ? b : a));
+  // A sign-off is one unit (time, signer, override) and belongs to the text it was given on: it
+  // comes from a side whose draft won, never from the other side, and never predates an edit.
+  {
+    const lr = local.review;
+    const ir = imported.review ?? { draft: '' };
+    const winners =
+      lr.draft === ir.draft ? [lr, ir] : isEmpty(lr.draft) ? [ir] : isEmpty(ir.draft) ? [lr] : [lr];
+    const signed = winners.filter((r) => r.reviewedAt !== undefined);
+    const pick = signed.reduce<Review | undefined>(
+      (a, b) => (!a || b.reviewedAt! < a.reviewedAt! ? b : a),
+      undefined,
+    );
+    delete out.review.reviewedAt;
+    delete out.review.reviewedBy;
+    delete out.review.signoffOverride;
+    const edited = out.review.lastEditedAt;
+    if (pick && !(edited !== undefined && pick.reviewedAt! < edited)) {
+      out.review.reviewedAt = pick.reviewedAt;
+      if (pick.reviewedBy !== undefined) out.review.reviewedBy = pick.reviewedBy;
+      if (pick.signoffOverride) out.review.signoffOverride = pick.signoffOverride;
+    }
   }
   // The briefing is regenerated freely: the later one wins, no conflict.
   if (imported.specialist && (!local.specialist || imported.specialist.at > local.specialist.at)) {
@@ -428,6 +454,7 @@ export function mergeIncident(
   out.createdAt = Math.min(local.createdAt, imported.createdAt);
   if (versionOf(imported) > versionOf(local)) out.v = imported.v;
 
+  const localActionIds = new Set(local.actions.map((a) => a.id));
   const actions = joinBy(
     local.actions,
     imported.actions ?? [],
@@ -458,10 +485,20 @@ export function mergeIncident(
     escalationsOf(local),
     escalationsOf(imported),
     (e) => e.id,
-    (l, i) =>
-      mergeRecord(l, i, conflicts, `escalations.${l.id}.`, (k) => `escalation to ${l.to} (${k})`, [
-        'id',
-      ]),
+    (l, i) => {
+      const m = mergeRecord(
+        l,
+        i,
+        conflicts,
+        `escalations.${l.id}.`,
+        (k) => `escalation to ${l.to} (${k})`,
+        ['id', 'recordedAt'],
+      );
+      // When it was first logged: the earliest copy.
+      const rec = [l.recordedAt, i.recordedAt].filter((t): t is number => t !== undefined);
+      if (rec.length) m.recordedAt = Math.min(...rec);
+      return m;
+    },
   );
   if (escalations.list.length) out.escalations = escalations.list;
 
@@ -491,7 +528,7 @@ export function mergeIncident(
     isNew: false,
     added: {
       entries: entries.added,
-      actions: actions.added,
+      actions: liveActions(imported).filter((a) => !localActionIds.has(a.id)).length,
       escalations: escalations.added,
       pages: pages.added,
     },

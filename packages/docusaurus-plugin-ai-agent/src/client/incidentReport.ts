@@ -648,7 +648,7 @@ export function changeSentence(e: TimelineEntry): string {
   if (!c) return oneLine(e.text);
   const by = ` by ${oneLine(e.actor)}`;
   const val = (v: unknown, n = 300) => {
-    const t = oneLine(String(v ?? ''));
+    const t = oneLine(maskSecrets(String(v ?? '')));
     return t ? `“${t.length > n ? t.slice(0, n - 1) + '…' : t}”` : '(none)';
   };
   const move = (label: string, o: typeof c.old, n: typeof c.new) =>

@@ -191,6 +191,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'incident-report-reopened', ['main']);
     });
 
+    test('close checklist with a failing ITSM check', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'ITSM close check');
+      await page.getByRole('tab', { name: /After-action report/ }).click();
+      const row = page
+        .getByRole('listitem')
+        .filter({ hasText: 'Record the ITSM incident reference' });
+      await expect(row).toContainText('To do: ');
+      await audit(page, info, 'incident-close-itsm-check', ['main']);
+    });
+
     test('incident ITSM card and the sign-off override state', async ({ page }, info) => {
       await prime(page, '/incident');
       await declare(page, 'ITSM check');
