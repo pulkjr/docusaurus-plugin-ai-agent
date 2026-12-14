@@ -114,10 +114,18 @@ export type ChangeField =
   | `itsm.${string}`
   | 'handover';
 
+/** A review draft is logged as its length and a short hash, never its text (v4). */
+export interface TextDigest {
+  len: number;
+  sha: string;
+}
+
+export type ChangeValue = string | number | null | TextDigest;
+
 export interface EntryChange {
   field: ChangeField;
-  old?: string | number | null;
-  new?: string | number | null;
+  old?: ChangeValue;
+  new?: ChangeValue;
   reason?: string;
 }
 
@@ -126,7 +134,7 @@ export const MAX_CHANGE_VALUE = 2000;
 
 /** The change with `old` and `new` clipped to MAX_CHANGE_VALUE characters. */
 export function clipChange(c: EntryChange): EntryChange {
-  const cut = (v: string | number | null | undefined) =>
+  const cut = (v: ChangeValue | undefined) =>
     typeof v === 'string' && v.length > MAX_CHANGE_VALUE
       ? v.slice(0, MAX_CHANGE_VALUE - 1) + '…'
       : v;
@@ -639,7 +647,7 @@ export function meanMetrics(incidents: Incident[]): Metrics & {
 
 /** Where in the incident page a close-out requirement is met. */
 export type CheckWhere =
-  'timeline' | 'aar-impact' | 'aar-draft' | 'aar-actions' | 'escalations' | 'aar-close';
+  'timeline' | 'aar-impact' | 'aar-draft' | 'aar-actions' | 'escalations' | 'aar-close' | 'itsm';
 
 export interface CheckItem {
   id: string;
@@ -704,6 +712,17 @@ export function closeChecklist(
         'Describe the business / customer impact.',
         Boolean(inc.impact.trim()),
         'aar-impact',
+      );
+      const it = inc.itsm;
+      add(
+        'itsm',
+        'Record the ITSM incident reference and whether a change was involved (with its reference when it was).',
+        Boolean(
+          it?.incident?.trim() &&
+          it.changeRelated &&
+          (it.changeRelated !== 'yes' || it.change?.some((c) => c.trim())),
+        ),
+        'itsm',
       );
       const drafted = Boolean(inc.review.draft.trim());
       add('draft', 'Write the review (or draft it with AI).', drafted, 'aar-draft');
@@ -801,6 +820,53 @@ const sys = (
   now: number,
   change?: EntryChange,
 ) => addEntry(inc, { category, text, source: 'system', ...(change ? { change } : {}) }, actor, now);
+
+/** Short, stable hash (cyrb53) for deterministic ids. */
+export function hashId(s: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+/** The digest logged for review text: its length and a short hash. */
+export const textDigest = (s: string): TextDigest => ({ len: s.length, sha: hashId(s) });
+
+/** A name compared for sign-off separation: trimmed, case-folded, spaces collapsed. */
+export const normName = (s: string | undefined): string =>
+  (s ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** An empty name, or the placeholders "unknown" and "(not set)", proves nothing about who someone is. */
+export const isUnknownName = (s: string | undefined): boolean => {
+  const n = normName(s);
+  return !n || n === 'unknown' || n === '(not set)';
+};
+
+/** Least characters a reason to sign off one's own review needs, after trimming. */
+export const MIN_OVERRIDE_REASON = 10;
+
+/**
+ * Does signing off need an override reason? Yes when the signer is the drafter or
+ * the last editor (names as typed, not verified identity), and also when the
+ * signer, the drafter or the last editor is unknown: nobody can show the review
+ * was separated if a name is missing.
+ */
+export function signoffNeedsOverride(review: Review, signer: string): boolean {
+  if (isUnknownName(signer) || isUnknownName(review.draftedBy)) return true;
+  const me = normName(signer);
+  if (me === normName(review.draftedBy)) return true;
+  if (review.lastEditedBy !== undefined) {
+    if (isUnknownName(review.lastEditedBy)) return true;
+    if (me === normName(review.lastEditedBy)) return true;
+  }
+  return false;
+}
 
 /** A value shown inside an audit entry's sentence: one line, short, "(none)" when empty. */
 const brief = (v: string | number | null | undefined, n = 120): string => {
@@ -1153,8 +1219,167 @@ export function setReview(inc: Incident, patch: Partial<Review>, now = Date.now(
   if (patch.draft !== undefined && patch.draft !== inc.review.draft && !('reviewedAt' in patch)) {
     delete review.reviewedAt;
     delete review.reviewedBy;
+    delete review.signoffOverride;
   }
   return { ...inc, review, updatedAt: now };
+}
+
+/**
+ * A committed change to the review text (blur or Save, never per keystroke; or a
+ * finished AI draft with `model`). Records who drafted it (the first writer, or
+ * whoever generated a new AI draft) and who last edited it, clears any sign-off,
+ * and logs `review.draft` with the old and new length and hash, not the text.
+ * Changing nothing logs nothing.
+ */
+export function commitReviewDraft(
+  inc: Incident,
+  text: string,
+  actor: string,
+  now = Date.now(),
+  model?: string,
+): Incident {
+  const next = model ? text.trim() : text;
+  if (next === inc.review.draft) return inc;
+  const who = actor.trim() || 'Unknown';
+  const fresh = Boolean(model) || !inc.review.draft.trim() || !inc.review.draftedBy;
+  const patch: Partial<Review> = {
+    draft: next,
+    lastEditedBy: who,
+    lastEditedAt: now,
+    ...(fresh ? { draftedBy: who } : {}),
+    ...(model ? { draftedAt: now, draftModel: model } : {}),
+  };
+  const out = setReview(inc, patch, now);
+  const verb = fresh ? (model ? 'drafted with AI' : 'written') : 'edited';
+  return sys(
+    out,
+    'note',
+    `Review draft ${verb} by ${who} (${next.length} characters, hash ${hashId(next)}).`,
+    who,
+    now,
+    { field: 'review.draft', old: textDigest(inc.review.draft), new: textDigest(next) },
+  );
+}
+
+/**
+ * Sign the review off as `signer`. Needs `reason` (at least MIN_OVERRIDE_REASON
+ * characters) when `signoffNeedsOverride`; without it nothing changes. The
+ * override is stored on the review and logged with the reason as `review.signoff`.
+ */
+export function signOffReview(
+  inc: Incident,
+  signer: string,
+  reason = '',
+  now = Date.now(),
+): Incident {
+  const who = signer.trim() || 'Unknown';
+  if (!inc.review.draft.trim()) return inc;
+  const need = signoffNeedsOverride(inc.review, signer);
+  const why = clip(reason.trim(), 500);
+  if (need && why.length < MIN_OVERRIDE_REASON) return inc;
+  const review: Review = { ...inc.review, reviewedAt: now, reviewedBy: who };
+  delete review.signoffOverride;
+  if (need) review.signoffOverride = { reason: why, by: who, at: now };
+  return sys(
+    { ...inc, review, updatedAt: now },
+    'note',
+    need
+      ? `Review signed off by ${who}, who drafted or last edited it, or whose name is not known. Reason: ${brief(why, 200)}.`
+      : `Review signed off by ${who}.`,
+    who,
+    now,
+    { field: 'review.signoff', old: null, new: who, ...(need ? { reason: why } : {}) },
+  );
+}
+
+/** Withdraw the sign-off; the override (if any) goes with it, the log entry stays. */
+export function withdrawSignoff(inc: Incident, actor: string, now = Date.now()): Incident {
+  if (!inc.review.reviewedAt) return inc;
+  const who = actor.trim() || 'Unknown';
+  const review: Review = { ...inc.review };
+  delete review.reviewedAt;
+  delete review.reviewedBy;
+  delete review.signoffOverride;
+  return sys(
+    { ...inc, review, updatedAt: now },
+    'note',
+    `Review sign-off by ${inc.review.reviewedBy ?? 'unknown'} withdrawn by ${who}.`,
+    who,
+    now,
+    { field: 'review.signoff', old: inc.review.reviewedBy ?? null, new: null },
+  );
+}
+
+/** Longest ITSM reference, and most change references. */
+export const MAX_ITSM_REF = 200;
+export const MAX_ITSM_CHANGES = 20;
+
+const itsmRef = (s: string | undefined) =>
+  clip((s ?? '').replace(/\s+/g, ' ').trim(), MAX_ITSM_REF);
+
+/** Change references: trimmed, empties and repeats dropped, capped. */
+export function cleanChangeRefs(list: readonly string[] | undefined): string[] {
+  const seen = new Set<string>();
+  for (const r of list ?? []) {
+    const c = itsmRef(r);
+    if (c) seen.add(c);
+  }
+  return Array.from(seen).slice(0, MAX_ITSM_CHANGES);
+}
+
+/**
+ * ITSM references, set per commit (blur, add, remove). Free text, trimmed and
+ * capped; never turned into a link. Each changed part is logged as `itsm.incident`,
+ * `itsm.change`, `itsm.problem` or `itsm.changeRelated` with the actor.
+ */
+export function setItsm(
+  inc: Incident,
+  patch: Partial<Itsm>,
+  actor: string,
+  now = Date.now(),
+): Incident {
+  const cur = inc.itsm ?? {};
+  const next: Itsm = { ...cur };
+  const who = actor.trim() || 'Unknown';
+  let out: Incident = inc;
+  const log = (part: string, label: string, o: string, n: string) => {
+    out = sys(out, 'triage', `${label} changed from ${brief(o)} to ${brief(n)}.`, who, now, {
+      field: `itsm.${part}`,
+      old: o,
+      new: n,
+    });
+  };
+  for (const [key, label] of [
+    ['incident', 'ITSM incident'],
+    ['problem', 'ITSM problem'],
+  ] as const) {
+    if (!(key in patch)) continue;
+    const v = itsmRef(patch[key]);
+    if (v === (cur[key] ?? '')) continue;
+    if (v) next[key] = v;
+    else delete next[key];
+    log(key, label, cur[key] ?? '', v);
+  }
+  if ('change' in patch) {
+    const v = cleanChangeRefs(patch.change);
+    const was = cur.change ?? [];
+    if (v.join('\n') !== was.join('\n')) {
+      if (v.length) next.change = v;
+      else delete next.change;
+      log('change', 'ITSM change references', was.join(', '), v.join(', '));
+    }
+  }
+  if ('changeRelated' in patch) {
+    const v = patch.changeRelated;
+    const ok = v === 'yes' || v === 'no' || v === 'unknown' ? v : undefined;
+    if (ok !== cur.changeRelated) {
+      if (ok) next.changeRelated = ok;
+      else delete next.changeRelated;
+      log('changeRelated', 'Related to a change', cur.changeRelated ?? '', ok ?? '');
+    }
+  }
+  if (out === inc) return inc;
+  return { ...out, itsm: next, updatedAt: now };
 }
 
 /** Keep only the closure fields that apply to its kind, trimmed. */

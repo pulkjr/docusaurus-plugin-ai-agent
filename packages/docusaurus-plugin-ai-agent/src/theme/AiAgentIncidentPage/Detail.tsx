@@ -18,6 +18,9 @@ import {
   ROLE_LABEL,
   SEVERITIES,
   setFields,
+  setItsm,
+  MAX_ITSM_CHANGES,
+  MAX_ITSM_REF,
   setMilestone,
   setRole,
   setSeverity,
@@ -66,6 +69,7 @@ function BlurField({
   placeholder,
   multiline,
   className,
+  maxLength,
 }: {
   label: string;
   value: string;
@@ -73,6 +77,7 @@ function BlurField({
   placeholder?: string;
   multiline?: boolean;
   className?: string;
+  maxLength?: number;
 }) {
   const [v, setV] = useState(value);
   const [focused, setFocused] = useState(false);
@@ -87,6 +92,7 @@ function BlurField({
     className: `${styles.input} ${className ?? ''}`,
     value: v,
     placeholder,
+    maxLength,
     'aria-label': label,
     onFocus: () => setFocused(true),
     onBlur: commit,
@@ -101,6 +107,104 @@ function BlurField({
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
       }}
     />
+  );
+}
+
+/** ITSM cross-references: free text, shown as text (never links), logged when committed. */
+function ItsmCard({ inc, actor }: { inc: Incident; actor: string }) {
+  const it = inc.itsm ?? {};
+  const [add, setAdd] = useState('');
+  const changes = it.change ?? [];
+  const save = (patch: Parameters<typeof setItsm>[1]) =>
+    incidents.update(inc.id, (i) => setItsm(i, patch, actor));
+  const addChange = () => {
+    if (!add.trim()) return;
+    save({ change: [...changes, add] });
+    setAdd('');
+  };
+  return (
+    <section className={styles.card} aria-labelledby="inc-itsm">
+      <h3 id="inc-itsm">ITSM references</h3>
+      <p className={styles.muted}>
+        Free text from your ITSM tool, kept with the incident. Changes are logged.
+      </p>
+      <label className={styles.field}>
+        ITSM incident
+        <BlurField
+          label="ITSM incident"
+          value={it.incident ?? ''}
+          placeholder="e.g. INC0012345"
+          maxLength={MAX_ITSM_REF}
+          onCommit={(v) => save({ incident: v })}
+        />
+      </label>
+      <fieldset className={styles.itsmGroup}>
+        <legend>Related change?</legend>
+        {(['yes', 'no', 'unknown'] as const).map((v) => (
+          <label key={v} className={styles.inline}>
+            <input
+              type="radio"
+              name={`itsm-related-${inc.id}`}
+              checked={it.changeRelated === v}
+              onChange={() => save({ changeRelated: v })}
+            />
+            {v === 'yes' ? 'Yes' : v === 'no' ? 'No' : 'Unknown'}
+          </label>
+        ))}
+      </fieldset>
+      <div className={styles.field} role="group" aria-label="ITSM change references">
+        Change references
+        {changes.length > 0 && (
+          <ul className={styles.itsmList}>
+            {changes.map((c) => (
+              <li key={c}>
+                <span>{c}</span>
+                <Button
+                  variant="ghost"
+                  aria-label={`Remove change reference ${c}`}
+                  onClick={() => save({ change: changes.filter((x) => x !== c) })}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {changes.length < MAX_ITSM_CHANGES ? (
+          <div className={styles.itsmAdd}>
+            <input
+              className={styles.input}
+              value={add}
+              maxLength={MAX_ITSM_REF}
+              placeholder="e.g. CHG0004567"
+              aria-label="Add change reference"
+              onChange={(e) => setAdd(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addChange();
+                }
+              }}
+            />
+            <Button disabled={!add.trim()} onClick={addChange}>
+              Add
+            </Button>
+          </div>
+        ) : (
+          <span className={styles.muted}>Up to {MAX_ITSM_CHANGES} references.</span>
+        )}
+      </div>
+      <label className={styles.field}>
+        ITSM problem
+        <BlurField
+          label="ITSM problem"
+          value={it.problem ?? ''}
+          placeholder="e.g. PRB0001234"
+          maxLength={MAX_ITSM_REF}
+          onCommit={(v) => save({ problem: v })}
+        />
+      </label>
+    </section>
   );
 }
 
@@ -586,6 +690,7 @@ function Side({
           />
         </label>
       </section>
+      <ItsmCard inc={inc} actor={actor} />
       <section className={styles.card} aria-labelledby="inc-times">
         <h3 id="inc-times">Key times (UTC)</h3>
         <p className={styles.muted}>
@@ -673,6 +778,7 @@ export default function IncidentDetail({ inc }: { inc: Incident }) {
     const target: Record<CheckWhere, [Tab, string]> = {
       timeline: ['timeline', 'inc-times'],
       'aar-impact': ['timeline', 'inc-impact'],
+      itsm: ['timeline', 'inc-itsm'],
       escalations: ['timeline', 'escalations'],
       'aar-draft': ['report', 'aar-draft'],
       'aar-actions': ['report', 'aar-actions'],

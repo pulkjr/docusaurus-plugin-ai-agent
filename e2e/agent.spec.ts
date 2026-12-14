@@ -474,6 +474,11 @@ test.describe('incident mode', () => {
       await field.blur();
     }
 
+    // A full-review close also needs the ITSM incident reference and the change answer (plan D5).
+    await page.getByLabel('ITSM incident', { exact: true }).fill('INC0099001');
+    await page.getByLabel('ITSM incident', { exact: true }).blur();
+    await page.getByRole('radio', { name: 'No', exact: true }).check();
+
     // After-action report: AI draft, suggested actions, sign-off, close.
     const screen = page.locator('[data-incident-screen]');
     await page.getByRole('tab', { name: /After-action report/ }).click();
@@ -488,6 +493,10 @@ test.describe('incident mode', () => {
     await page.getByLabel('Owner').fill('Bo');
     await page.getByLabel('Owner').blur();
     await page.getByLabel('Due date').fill('2027-01-15');
+    // Ana generated the draft, so signing it off herself needs a reason (plan D4).
+    await page
+      .getByLabel('Reason for signing off this review yourself')
+      .fill('Sole responder tonight');
     await page.getByRole('button', { name: /sign off as Ana/ }).click();
     await expect(screen.getByText(/Reviewed by Ana/)).toBeVisible();
 

@@ -35,6 +35,7 @@ describe('close-out checklist', () => {
       ['resolved', false],
       ['times', false],
       ['impact', false],
+      ['itsm', false],
       ['draft', false],
       ['signoff', false],
       ['actions', false],

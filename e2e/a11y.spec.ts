@@ -191,6 +191,31 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'incident-report-reopened', ['main']);
     });
 
+    test('incident ITSM card and the sign-off override state', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'ITSM check');
+      await page.getByLabel('ITSM incident', { exact: true }).fill('INC0012345');
+      await page.getByLabel('ITSM incident', { exact: true }).blur();
+      await page.getByRole('radio', { name: 'Yes' }).check();
+      await page.getByLabel('Add change reference').fill('CHG0004567');
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(
+        page.getByRole('button', { name: 'Remove change reference CHG0004567' }),
+      ).toBeVisible();
+      await audit(page, info, 'incident-itsm-card', ['main']);
+
+      await page.getByRole('tab', { name: /After-action report/ }).click();
+      const box = page.getByLabel('After-action report analysis (markdown)');
+      await box.fill('## Executive summary\nLatency.');
+      await box.blur();
+      await expect(page.getByText(/You drafted or last edited this review/)).toBeVisible();
+      await audit(page, info, 'incident-signoff-override', ['main']);
+      await page
+        .getByLabel('Reason for signing off this review yourself')
+        .fill('Only responder on shift');
+      await audit(page, info, 'incident-signoff-override-filled', ['main']);
+    });
+
     test('import JSON: error and success status', async ({ page }, info) => {
       const pick = (text: string) =>
         page.getByTestId('import-file').setInputFiles({

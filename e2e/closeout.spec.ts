@@ -87,7 +87,7 @@ test.describe('closing an incident', () => {
     await setup(page);
     await declare(page, 'vCenter down');
     await page.getByRole('tab', { name: /After-action report/ }).click();
-    await expect(page.getByText('To close: 2 of 8 done')).toBeVisible();
+    await expect(page.getByText('To close: 2 of 9 done')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Close incident' })).toBeDisabled();
     // "Go to" for the impact switches to the timeline tab's impact field.
     const impactRow = page.getByRole('listitem').filter({ hasText: 'Describe the business' });

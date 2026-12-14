@@ -468,6 +468,7 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
       '',
     );
   }
+  reviewTrail(inc, L);
   L.push('## Summary', '');
   L.push('| | Detail |', '|---|---|');
   L.push(`| Affected | ${cell(inc.services) || 'Not recorded'} |`);
@@ -476,6 +477,7 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
     L.push(`| ${ROLE_LABEL[r]} | ${cell(inc.roles[r] ?? '') || 'Unassigned'} |`);
   }
   if (inc.workItemId) L.push(`| Work item | #${inc.workItemId} |`);
+  itsmRows(inc, L);
   L.push('');
   L.push('## Key times (UTC)', '', '| Milestone | Time |', '|---|---|');
   for (const k of MILESTONES) {
@@ -602,12 +604,40 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
   return maskSecrets(L.join('\n') + '\n');
 }
 
+/** ITSM references are free text, shown as text and never as links. */
+function itsmRows(inc: Incident, L: string[]) {
+  const it = inc.itsm;
+  if (!it) return;
+  if (it.incident) L.push(`| ITSM incident | ${cell(it.incident)} |`);
+  if (it.change?.length) L.push(`| ITSM change | ${it.change.map(cell).join('; ')} |`);
+  if (it.problem) L.push(`| ITSM problem | ${cell(it.problem)} |`);
+  if (it.changeRelated) L.push(`| Related to a change | ${it.changeRelated} |`);
+}
+
+/** Who drafted, last edited and signed off the review, with the override reason when there is one. */
+function reviewTrail(inc: Incident, L: string[]) {
+  const r = inc.review;
+  if (!r.draft.trim()) return;
+  const bits = [
+    `Drafted by ${r.draftedBy ? oneLine(r.draftedBy) : 'unknown'}`,
+    `last edited by ${r.lastEditedBy ? oneLine(r.lastEditedBy) : 'unknown'}${r.lastEditedAt ? ` at ${utcStamp(r.lastEditedAt)}` : ''}`,
+    `signed off by ${r.reviewedBy ? oneLine(r.reviewedBy) : 'nobody yet'}${r.reviewedAt ? ` at ${utcStamp(r.reviewedAt)}` : ''}`,
+  ];
+  L.push(`> ${bits.join('; ')}. Names are as typed, not verified.`, '');
+  if (r.signoffOverride) {
+    L.push(
+      `> **Sign-off override:** ${oneLine(r.signoffOverride.by)} signed off a review they drafted or last edited (or whose author is unknown). Reason: ${oneLine(r.signoffOverride.reason)}`,
+      '',
+    );
+  }
+}
+
 /** What a change entry says, in words: "SEV changed from SEV3 to SEV2 by Ana". */
 export function changeSentence(e: TimelineEntry): string {
   const c = e.change;
   if (!c) return oneLine(e.text);
   const by = ` by ${oneLine(e.actor)}`;
-  const val = (v: string | number | null | undefined, n = 300) => {
+  const val = (v: unknown, n = 300) => {
     const t = oneLine(String(v ?? ''));
     return t ? `“${t.length > n ? t.slice(0, n - 1) + '…' : t}”` : '(none)';
   };
@@ -625,6 +655,22 @@ export function changeSentence(e: TimelineEntry): string {
     const r = c.field.slice('roles.'.length) as Role;
     const name = (v: typeof c.old) => (v ? oneLine(String(v)) : 'unassigned');
     return `${ROLE_LABEL[r] ?? r} changed from ${name(c.old)} to ${name(c.new)}${by}`;
+  }
+  const itsmLabel: Record<string, string> = {
+    'itsm.incident': 'ITSM incident',
+    'itsm.change': 'ITSM change references',
+    'itsm.problem': 'ITSM problem',
+    'itsm.changeRelated': 'Related to a change',
+  };
+  if (itsmLabel[c.field]) return move(itsmLabel[c.field]!, c.old, c.new);
+  if (c.field === 'review.draft') {
+    const d = (v: typeof c.new) =>
+      v && typeof v === 'object' ? `${v.len} characters, hash ${v.sha}` : '(none)';
+    return `Review draft changed${by}: ${d(c.old)} to ${d(c.new)}`;
+  }
+  if (c.field === 'review.signoff') {
+    if (!c.new) return `Review sign-off by ${oneLine(String(c.old ?? 'unknown'))} withdrawn${by}`;
+    return `Review signed off by ${oneLine(String(c.new))}${c.reason ? `. Override reason: ${val(c.reason)}` : ''}`;
   }
   if (c.field === 'action.removed') return `Follow-up action removed${by}: ${val(c.old)}`;
   if (c.field === 'reopen')

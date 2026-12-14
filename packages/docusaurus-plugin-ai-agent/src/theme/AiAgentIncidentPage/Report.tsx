@@ -13,6 +13,12 @@ import {
   metrics,
   removeAction,
   setReview,
+  commitReviewDraft,
+  signOffReview,
+  signoffNeedsOverride,
+  isUnknownName,
+  withdrawSignoff,
+  MIN_OVERRIDE_REASON,
   updateAction,
   utcStamp,
   type ActionItem,
@@ -67,6 +73,8 @@ function Draft({ inc, actor }: { inc: Incident; actor: string }) {
   const abort = useRef<AbortController | null>(null);
   const focused = useRef(false);
   const closed = Boolean(inc.closedAt);
+  const [reason, setReason] = useState('');
+  const needsOverride = signoffNeedsOverride(inc.review, actor);
 
   useEffect(() => {
     if (!focused.current && !streaming) setText(inc.review.draft);
@@ -99,9 +107,7 @@ function Draft({ inc, actor }: { inc: Incident; actor: string }) {
           setText(out);
         },
       });
-      incidents.update(inc.id, (i) =>
-        setReview(i, { draft: out.trim(), draftedAt: Date.now(), draftModel: model }),
-      );
+      incidents.update(inc.id, (i) => commitReviewDraft(i, out, actor, Date.now(), model));
     } catch (err) {
       const e = toApiError(err);
       if (e.kind !== 'aborted') setError(e);
@@ -114,7 +120,8 @@ function Draft({ inc, actor }: { inc: Incident; actor: string }) {
 
   const commit = () => {
     focused.current = false;
-    if (text !== inc.review.draft) incidents.update(inc.id, (i) => setReview(i, { draft: text }));
+    if (text !== inc.review.draft)
+      incidents.update(inc.id, (i) => commitReviewDraft(i, text, actor));
   };
 
   const suggestions = suggestedActions(inc.review.draft).filter(
@@ -225,11 +232,7 @@ function Draft({ inc, actor }: { inc: Incident; actor: string }) {
               {!closed && (
                 <Button
                   variant="ghost"
-                  onClick={() =>
-                    incidents.update(inc.id, (i) =>
-                      setReview(i, { reviewedAt: undefined, reviewedBy: undefined }),
-                    )
-                  }
+                  onClick={() => incidents.update(inc.id, (i) => withdrawSignoff(i, actor))}
                 >
                   Withdraw sign-off
                 </Button>
@@ -240,15 +243,39 @@ function Draft({ inc, actor }: { inc: Incident; actor: string }) {
               <span className={styles.muted}>
                 Not reviewed yet. Editing the text clears a sign-off.
               </span>
+              {needsOverride && (
+                <div className={styles.overrideBox}>
+                  <p className={styles.muted} id="signoff-why">
+                    You drafted or last edited this review. A separate reviewer is expected; give a
+                    reason to sign off yourself. Names are as typed, not verified.
+                    {isUnknownName(actor) || isUnknownName(inc.review.draftedBy)
+                      ? ' A name is missing here, so separation cannot be shown.'
+                      : ''}
+                  </p>
+                  <label className={styles.field}>
+                    Reason for signing off this review yourself
+                    <textarea
+                      className={styles.input}
+                      rows={2}
+                      value={reason}
+                      maxLength={500}
+                      aria-describedby="signoff-why signoff-count"
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </label>
+                  <span className={styles.muted} id="signoff-count">
+                    {reason.trim().length} of at least {MIN_OVERRIDE_REASON} characters.
+                  </span>
+                </div>
+              )}
               <Button
-                disabled={closed}
-                onClick={() =>
-                  incidents.update(inc.id, (i) =>
-                    setReview(i, { reviewedAt: Date.now(), reviewedBy: actor }),
-                  )
-                }
+                disabled={closed || (needsOverride && reason.trim().length < MIN_OVERRIDE_REASON)}
+                onClick={() => {
+                  incidents.update(inc.id, (i) => signOffReview(i, actor, reason));
+                  setReason('');
+                }}
               >
-                I reviewed this, sign off as {actor}
+                I reviewed this, sign off as {actor.trim() || '(not set)'}
               </Button>
             </>
           )}

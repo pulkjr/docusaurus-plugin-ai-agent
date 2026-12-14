@@ -24,6 +24,7 @@ import {
   reopenIncident,
   setMilestone,
   setReview,
+  setItsm,
   setRole,
   setSeverity,
   sortedEntries,
@@ -244,6 +245,7 @@ describe('incident record', () => {
     let inc = sample();
     expect(closeBlockers(inc)).toEqual([
       'Describe the business / customer impact.',
+      'Record the ITSM incident reference and whether a change was involved (with its reference when it was).',
       'Write the review (or draft it with AI).',
       'Have a person review and sign off the draft.',
       'Add at least one follow-up action, or record why none is needed.',
@@ -252,10 +254,12 @@ describe('incident record', () => {
     inc = setReview(inc, { draft: '## Executive summary\nx' });
     inc = addAction(inc, { text: 'Alert on vpxd' });
     expect(closeBlockers(inc)).toEqual([
+      'Record the ITSM incident reference and whether a change was involved (with its reference when it was).',
       'Have a person review and sign off the draft.',
       'Give every follow-up action an owner and a due date (1 missing).',
     ]);
     inc = setReview(inc, { reviewedAt: T0, reviewedBy: 'Ana' });
+    inc = setItsm(inc, { incident: 'INC1', changeRelated: 'no' }, 'Ana', T0);
     inc = updateAction(inc, inc.actions[0]!.id, { owner: 'Bo', due: '2027-01-15' });
     expect(closeBlockers(inc)).toEqual([]);
     // Editing the text afterwards needs a new sign-off.
