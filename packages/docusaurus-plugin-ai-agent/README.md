@@ -81,6 +81,7 @@ production build ignores them, and warns, because plugin options are visible in 
 | `chatModel`                      | required with `endpoint`                                                                                 | **Dev server only.** Default model id.                                                                                                    |
 | `apiKeyHelpUrl`                  | none                                                                                                     | Your page explaining how to get and unlock a key. The onboarding modal links to it.                                                       |
 | `docsOwner`                      | none                                                                                                     | Who owns docs that name no owner: an email or alias (or several, comma separated). See [Doc owners and reviews](#doc-owners-and-reviews). |
+| `feedback`                       | off                                                                                                      | "Report a problem" on docs pages and "This answer was wrong" on agent replies. See [Reporting a problem](#reporting-a-problem).           |
 | `apiKeyUnlockUrl`                | none                                                                                                     | **Dev server only.** Linked from the "key locked" banner.                                                                                 |
 | `keyLockedMatcher`               | `{ statuses: [401, 403, 423], messagePattern: 'lock' }`                                                  | How to recognise a locked key: HTTP status plus a case-insensitive regex on the error body. A locked key is kept, never deleted.          |
 | `onboarding`                     | `'on-demand'`                                                                                            | Show the key modal on the first AI use (`'on-demand'`), or on the first visit (`'first-visit'`).                                          |
@@ -137,6 +138,18 @@ reviewCadence: 90d # d = days, w = weeks, m = 30-day months, y = 365-day years
 A review is overdue when `lastReviewed` plus `reviewCadence` is before the build date. After indexing, the build prints one info block listing docs that use the default owner, docs with no owner, overdue reviews, invalid values (ignored), and `include::` lines that did not resolve. None of these ever fails the build.
 
 Each indexed doc also records its source file, last commit (short hash, from `git log`; left out when git is unavailable), last update time and edit link. Turn on `showLastUpdateTime` and `editUrl` in the docs plugin to fill the last-updated time and the edit link. The owner email, notes and after-action report show "rev a1b2c3d, updated 2026-12-01".
+
+## Reporting a problem
+
+Set `feedback` and every docs page gets a "Report a problem" button at the end of the article (no run or incident needed), and each agent reply gets "This answer was wrong". Readers pick the kind (wrong, outdated, missing, unclear), the section, say what is wrong and may paste the output they saw. The report carries the page, anchor link, kind, text, output (secrets masked first, then cut to 40 lines or 2,000 characters), reporter, the source file, the edit link and the revision. Nothing is sent by the site and nothing is stored: the report goes to the reader's mail app or opens in your tracker, and "Copy report" is always offered.
+
+```js
+feedback: { target: { kind: 'mailto' } },                 // the doc's owner (default); `to: 'docs@example.com'` fixes the address
+feedback: { target: { kind: 'url', template: 'https://github.com/org/repo/issues/new?title={title}&body={body}' } },
+feedback: { target: { kind: 'url', template: 'https://dev.azure.com/org/project/_workitems/create/Bug?[System.Title]={title}&[System.Description]={body}' } },
+```
+
+Placeholders in a `url` template are `{title}`, `{body}`, `{page}` (the page link) and `{kind}`; each is URL-encoded. The URL is kept under about 7,000 characters: a longer body is cut and the full report is copied to the clipboard. A `mailto` link is kept under 1,800 characters the same way. With a `mailto` target and no owner address for a doc, the reader is told and offered "Copy report" instead. The target is part of the build and the same in every environment.
 
 ## Work log export for Azure DevOps
 

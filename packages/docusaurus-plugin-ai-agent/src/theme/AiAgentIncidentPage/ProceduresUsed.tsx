@@ -105,6 +105,7 @@ export function ProcedureNotes({
             owners={owners}
             revision={revisionOf(procedurePage)}
             notes={improvements}
+            evidence={notes.filter((n) => n.kind === 'output')}
             context={`During incident ${inc.ref} (${inc.title})`}
             onClose={() => setEmailing(false)}
           />

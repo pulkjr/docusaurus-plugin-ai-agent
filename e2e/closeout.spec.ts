@@ -161,6 +161,52 @@ test.describe('procedures in an incident', () => {
     );
   });
 
+  test('owner email for an included step names the source file, step link, reporter and masked output', async ({
+    page,
+  }) => {
+    const COPY = '/docs/procedures/patch-esxi-host/enter-maintenance-mode';
+    await setup(page);
+    await declare(page, 'Host will not enter maintenance');
+    await page.goto(COPY);
+    await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+    await page.getByRole('button', { name: /^Add this page to INC-/ }).click();
+    await expect(page.getByRole('button', { name: /Added to INC-/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Show note controls' }).click();
+    await page.getByRole('button', { name: 'Record output', exact: true }).first().click();
+    await page
+      .getByLabel('Record output', { exact: true })
+      .fill('Task failed: evacuation blocked\npassword=hunter2');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(
+      page.locator('[data-ai-agent-notes] li').filter({ hasText: 'evacuation blocked' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Suggest an improvement' }).click();
+    await page
+      .getByPlaceholder('What should change in this procedure, and why?')
+      .fill('Say what to do when DRS cannot evacuate');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Say what to do when DRS cannot evacuate')).toBeVisible();
+
+    await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+    await page.getByRole('link', { name: 'Procedures' }).click();
+    await page.getByRole('button', { name: 'Email the process owner' }).click();
+    const body = page.getByRole('textbox', { name: 'Message' });
+    await expect(body).toHaveValue(/Source file:/);
+    const text = await body.inputValue();
+    expect(text).toContain('Task failed: evacuation blocked');
+    expect(text).not.toContain('hunter2');
+    // The included original is named, not the generated copy.
+    expect(text).toContain('Source file: docs/shared/enter-maintenance-mode.md');
+    expect(text).not.toContain('docs/procedures/patch-esxi-host/enter-maintenance-mode.md');
+    expect(text).toContain(`Step link: http://localhost:3210${COPY}`);
+    expect(text).toContain('Reporter: Ana');
+    const href = (await page.getByRole('link', { name: 'Open in mail app' }).getAttribute('href'))!;
+    const decoded = decodeURIComponent(href);
+    expect(decoded).toContain('Task failed: evacuation blocked');
+    expect(decoded).not.toContain('hunter2');
+  });
+
   test('without an incident, notes go to the work log run and its ADO export', async ({ page }) => {
     await setup(page, STEP);
     await expect(page.getByText('Notes go to the work log')).toBeVisible();

@@ -19,6 +19,8 @@ export interface StepTarget {
   sourcePath?: string;
   owners?: string[];
   revision?: DocRevision;
+  /** Link to edit the source (from the index); render only through `safeHref`. */
+  editUrl?: string;
 }
 
 /** How much of a recorded output goes in the email. */
@@ -133,41 +135,20 @@ export function improvementEmailTemplate(i: EmailInput): EmailDraft {
   };
 }
 
-const dirOf = (p: string) => p.replace(/[^/\\]*$/, '');
-const baseOf = (p: string) => p.slice(dirOf(p).length);
-
 /**
  * The doc that holds the text of the step a note was taken on. A step may be a
- * build-time copy of an included file (same file name, in the procedure's own
- * folder): then the included original is the source. When the original can't
- * be told for certain (none or several), the page itself is used.
+ * build-time copy of an included file: the index records the original as
+ * `copyOf` (exact, from the `include::` line), and that doc is the source.
+ * There is no file-name guess: a page without `copyOf` is its own source.
  */
 export function resolveStepTarget(
   note: Pick<PageNote, 'pageUrl' | 'pageTitle' | 'anchor'>,
-  procedure: DocPage | undefined,
   lookup: (url: string) => DocPage | undefined,
-  all: DocPage[],
   origin?: string,
 ): StepTarget | undefined {
   const page = lookup(note.pageUrl);
   if (!page) return undefined;
-  let doc = page;
-  const procSrc = procedure?.sourcePath;
-  if (
-    page.sourcePath &&
-    procSrc &&
-    page !== procedure &&
-    dirOf(page.sourcePath) === dirOf(procSrc)
-  ) {
-    const originals = all.filter(
-      (p) =>
-        p !== page &&
-        p.sourcePath &&
-        baseOf(p.sourcePath) === baseOf(page.sourcePath!) &&
-        dirOf(p.sourcePath) !== dirOf(page.sourcePath!),
-    );
-    if (originals.length === 1) doc = originals[0]!;
-  }
+  const doc = (page.copyOf ? lookup(page.copyOf) : undefined) ?? page;
   const id = note.anchor.headingId;
   const path = sameSitePath(page.url + (id ? `#${id}` : '')) ?? page.url;
   return {
@@ -176,6 +157,7 @@ export function resolveStepTarget(
     ...(doc.sourcePath ? { sourcePath: doc.sourcePath } : {}),
     ...(doc.owners?.length ? { owners: doc.owners } : {}),
     ...(revisionOf(doc) ? { revision: revisionOf(doc)! } : {}),
+    ...(doc.editUrl ? { editUrl: doc.editUrl } : {}),
   };
 }
 

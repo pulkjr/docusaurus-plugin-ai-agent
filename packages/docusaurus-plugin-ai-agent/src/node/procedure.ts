@@ -82,7 +82,17 @@ export async function resolveProcedures(
         const copy = bySource.get(path.join(dir, path.basename(cleanRef)));
         const original = bySource.get(path.resolve(dir, cleanRef));
         const target = copy && copy !== doc ? copy : original;
-        return { title: title || target?.title || path.basename(cleanRef), url: target?.permalink };
+        // A copy sitting next to the procedure stands in for an original elsewhere: keep a
+        // pointer to that original so the owner email can name the real source file.
+        const copyOf =
+          target && target === copy && original && original !== copy
+            ? original.permalink
+            : undefined;
+        return {
+          title: title || target?.title || path.basename(cleanRef),
+          url: target?.permalink,
+          ...(copyOf ? { copyOf } : {}),
+        };
       },
     );
     result.set(doc.permalink, steps);

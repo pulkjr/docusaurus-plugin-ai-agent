@@ -204,6 +204,9 @@ export default function pluginAiAgent(
         chatHistory: options.chatHistory,
         worklog: { ...options.worklog, route: joinUrl(baseUrl, options.worklog.route) },
         incident: { ...options.incident, route: joinUrl(baseUrl, options.incident.route) },
+        ...(options.feedback && options.feedback.enabled !== false
+          ? { feedback: { target: options.feedback.target ?? { kind: 'mailto' as const } } }
+          : {}),
       };
       actions.setGlobalData(config);
       actions.addRoute({

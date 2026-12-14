@@ -261,6 +261,32 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ]);
     });
 
+    test('report a problem: the control, the dialog (empty, with an error) and the answer dialog', async ({
+      page,
+    }, info) => {
+      await prime(page, '/docs/runbooks/vcenter/restart-vcenter-services', { key: true });
+      const control = page.getByRole('button', { name: 'Report a problem' });
+      await expect(control).toBeVisible();
+      await audit(page, info, 'report-control', ['[data-ai-agent-report]']);
+      await control.click();
+      const dialog = page.getByRole('dialog', { name: 'Report a problem' });
+      await expect(dialog).toBeVisible();
+      await audit(page, info, 'report-dialog', ['dialog[open]']);
+      await dialog.getByRole('link', { name: 'Open in mail app' }).click();
+      await expect(dialog.getByRole('alert')).toBeVisible();
+      await audit(page, info, 'report-dialog-error', ['dialog[open]']);
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: 'Open docs agent' }).click();
+      const box = page.getByLabel('Message the docs agent');
+      await box.fill('what is N+1');
+      await box.press('Enter');
+      await expect(page.getByText('[Mock LLM]').first()).toBeVisible();
+      await page.getByRole('button', { name: 'This answer was wrong' }).click();
+      await expect(page.getByRole('dialog', { name: 'This answer was wrong' })).toBeVisible();
+      await audit(page, info, 'report-answer-dialog', ['dialog[open]']);
+    });
+
     test('services file: about page section, ok with a skipped item, then missing', async ({
       page,
     }, info) => {

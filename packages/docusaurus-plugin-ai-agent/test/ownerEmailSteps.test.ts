@@ -30,6 +30,7 @@ const proc = page('/docs/p', {
 const copy = page('/docs/p/check', {
   sourcePath: 'docs/runbooks/check.md',
   owners: ['proc@x.example'],
+  copyOf: '/docs/shared/check',
 });
 const original = page('/docs/shared/check', {
   sourcePath: 'docs/shared/check.md',
@@ -63,7 +64,7 @@ const note = (extra: Partial<PageNote> = {}): PageNote => ({
 
 describe('step target (E3)', () => {
   it('an included step names the included doc, its owner and revision', () => {
-    const t = resolveStepTarget(note(), proc, lookup, all, 'https://docs.example.com')!;
+    const t = resolveStepTarget(note(), lookup, 'https://docs.example.com')!;
     expect(t.sourcePath).toBe('docs/shared/check.md');
     expect(t.owners).toEqual(['shared@x.example']);
     expect(t.revision).toEqual({ commit: 'a1b2c3d', lastUpdatedAt: '2026-12-01T10:00:00.000Z' });
@@ -72,17 +73,25 @@ describe('step target (E3)', () => {
   });
 
   it('a normal step names its own doc', () => {
-    const t = resolveStepTarget(note({ pageUrl: '/docs/p/own', anchor: {} }), proc, lookup, all)!;
+    const t = resolveStepTarget(note({ pageUrl: '/docs/p/own', anchor: {} }), lookup)!;
     expect(t.sourcePath).toBe('docs/runbooks/own.md');
     expect(t.owners).toEqual(['own@x.example']);
     expect(t.url).toBe('/docs/p/own');
   });
 
-  it('keeps the page itself when the original is ambiguous or unknown', () => {
-    const twin = page('/docs/other/check', { sourcePath: 'docs/other/check.md' });
-    const t = resolveStepTarget(note(), proc, lookup, [...all, twin])!;
-    expect(t.sourcePath).toBe('docs/runbooks/check.md');
-    expect(resolveStepTarget(note({ pageUrl: '/nope' }), proc, lookup, all)).toBeUndefined();
+  it('does not guess by file name: a page without copyOf is its own source', () => {
+    // Same file name as `original`, in the procedure's folder, but not recorded as a copy.
+    const twin = page('/docs/p/twin', { sourcePath: 'docs/runbooks/check.md' });
+    const lk = (u: string) => (u === twin.url ? twin : lookup(u));
+    expect(resolveStepTarget(note({ pageUrl: '/docs/p/twin' }), lk)!.sourcePath).toBe(
+      'docs/runbooks/check.md',
+    );
+  });
+
+  it('falls back to the page when the recorded original is not in the index', () => {
+    const lk = (u: string) => (u === original.url ? undefined : lookup(u));
+    expect(resolveStepTarget(note(), lk)!.sourcePath).toBe('docs/runbooks/check.md');
+    expect(resolveStepTarget(note({ pageUrl: '/nope' }), lookup)).toBeUndefined();
   });
 });
 
@@ -94,7 +103,7 @@ describe('owner email body (E3)', () => {
     context: 'During incident INC-1',
     sender: 'Ana',
     steps: {
-      '/docs/p/check': resolveStepTarget(note(), proc, lookup, all, 'https://docs.example.com')!,
+      '/docs/p/check': resolveStepTarget(note(), lookup, 'https://docs.example.com')!,
     },
     ...extra,
   });

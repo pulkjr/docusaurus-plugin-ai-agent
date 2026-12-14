@@ -2,6 +2,7 @@ import { Joi } from '@docusaurus/utils-validation';
 import type { OptionValidationContext } from '@docusaurus/types';
 import type {
   ChatHistoryOptions,
+  FeedbackTarget,
   IncidentOptions,
   KeyLockedMatcher,
   WorklogOptions,
@@ -36,6 +37,18 @@ export interface PluginOptions {
    * notes are emailed to it, so set it. A missing owner is reported in the build, never an error.
    */
   docsOwner?: string;
+  /**
+   * "Report a problem" on docs pages and "This answer was wrong" on agent replies (plan E2).
+   * Off unless this option is set. The target is the same for every environment: a site that
+   * wants a per-environment tracker should not use this to switch it.
+   *
+   * - `{ kind: 'mailto' }` (default): to the doc's owner (front matter, procedure, `docsOwner`),
+   *   or to `to` when set. With no address the reader gets "Copy report".
+   * - `{ kind: 'url', template }`: an http(s) URL with `{title}`, `{body}`, `{page}` and `{kind}`,
+   *   each URL-encoded. GitHub: `https://github.com/org/repo/issues/new?title={title}&body={body}`.
+   *   Azure DevOps: `https://dev.azure.com/org/project/_workitems/create/Bug?[System.Title]={title}&[System.Description]={body}`.
+   */
+  feedback?: { enabled?: boolean; target?: FeedbackTarget };
   /** Route of the About page: environment status and why AI is off. */
   aboutRoute: string;
   /**
@@ -243,6 +256,26 @@ const schema = Joi.object<PluginOptions>({
   embeddingModel: Joi.string(),
   apiKeyHelpUrl: Joi.string(),
   docsOwner: Joi.string().trim().allow(''),
+  feedback: Joi.object({
+    enabled: Joi.boolean().default(true),
+    target: Joi.alternatives()
+      .try(
+        Joi.object({
+          kind: Joi.valid('mailto').required(),
+          to: Joi.string()
+            .trim()
+            .pattern(/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/, 'one email address'),
+        }),
+        Joi.object({
+          kind: Joi.valid('url').required(),
+          template: Joi.string()
+            .trim()
+            .pattern(/^https?:\/\/[^\s/?#]+\S*$/i, 'an http(s) URL template')
+            .required(),
+        }),
+      )
+      .default({ kind: 'mailto' }),
+  }),
   apiKeyUnlockUrl: Joi.string(),
   apiKeyCheckPath: Joi.string()
     .pattern(/^\/[^\s?#]*$/)

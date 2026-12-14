@@ -126,7 +126,14 @@ export function buildIndexData(
     const proc = byUrl.get(normalizeRoute(procUrl));
     if (!proc) continue;
     proc.steps = procSteps.map((s) => {
-      if (s.url) return { ...s, url: normalizeRoute(s.url) };
+      if (s.url) {
+        const { copyOf, ...rest } = s;
+        return {
+          ...rest,
+          url: normalizeRoute(s.url),
+          ...(copyOf ? { copyOf: normalizeRoute(copyOf) } : {}),
+        };
+      }
       // Included inline? Map to a heading anchor on the procedure page.
       const slug = slugify(s.title);
       const h = proc.headings.find((x) => x.id === slug || slugify(x.text) === slug);
@@ -137,6 +144,7 @@ export function buildIndexData(
       const stepPage = byUrl.get(normalizeRoute(s.url));
       if (stepPage && stepPage !== proc) {
         stepPage.partOf = [...new Set([...(stepPage.partOf ?? []), proc.url])];
+        if (s.copyOf) stepPage.copyOf = normalizeRoute(s.copyOf);
         if (!stepPage.owners && proc.owners?.length && proc.ownerSource !== 'default') {
           stepPage.owners = proc.owners;
           stepPage.ownerSource = 'procedure';

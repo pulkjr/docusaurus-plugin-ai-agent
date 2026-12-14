@@ -11,6 +11,7 @@ import Composer from './Composer.js';
 import ResumeBar from './ResumeBar.js';
 import IncidentBar from './IncidentBar.js';
 import ChatList from './ChatList.js';
+import AnswerFeedback from './AnswerFeedback.js';
 import Button from './Button.js';
 import styles from './styles.module.css';
 
@@ -48,7 +49,7 @@ export default function ChatView({ variant }: { variant: 'panel' | 'page' }) {
             )}
           </div>
         )}
-        {messages.map((m) => (
+        {messages.map((m, i) => (
           <div key={m.id} className={styles.message} data-role={m.role}>
             {m.role === 'user' ? (
               <div className={styles.userBubble}>{m.content}</div>
@@ -56,6 +57,15 @@ export default function ChatView({ variant }: { variant: 'panel' | 'page' }) {
               <>
                 <ToolActivity tools={m.tools ?? []} />
                 {m.content ? <Markdown>{m.content}</Markdown> : null}
+                <AnswerFeedback
+                  message={m}
+                  question={
+                    messages
+                      .slice(0, i)
+                      .reverse()
+                      .find((x) => x.role === 'user')?.content ?? ''
+                  }
+                />
                 {m.pending && !m.content && <div className={styles.typing}>Thinking…</div>}
                 {m.error && m.error.kind === 'aborted' && (
                   <div className={styles.muted}>Stopped.</div>

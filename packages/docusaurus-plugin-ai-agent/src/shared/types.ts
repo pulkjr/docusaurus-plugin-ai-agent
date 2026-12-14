@@ -71,6 +71,11 @@ export interface ProcedureStep {
   title: string;
   /** Built permalink of the step page, if it could be resolved. */
   url?: string;
+  /**
+   * Set when `url` is a build-time copy of an included file: the permalink of the
+   * original doc the `include::` line points at (plan E3).
+   */
+  copyOf?: string;
 }
 
 /** Where a doc's owners came from (plan E4): its own front matter, its procedure, or `docsOwner`. */
@@ -102,6 +107,8 @@ export interface DocPage extends DocRevision {
   steps?: ProcedureStep[];
   /** URLs of procedures this page is a step of. */
   partOf?: string[];
+  /** Set on a build-time copy of an included step: the URL of the original doc (plan E3). */
+  copyOf?: string;
   /** Process owners (names or emails) from front matter; steps inherit their procedure's. */
   owners?: string[];
   /** Where `owners` came from; absent when nobody is named (no `docsOwner` set). */
@@ -227,7 +234,15 @@ export interface ClientConfig {
   chatHistory: ChatHistoryOptions;
   worklog: WorklogOptions & { route: string };
   incident: IncidentOptions & { route: string };
+  /** "Report a problem" (plan E2). Absent when the site configures no `feedback`, or turns it off. */
+  feedback?: { target: FeedbackTarget };
 }
+
+/**
+ * Where a problem report goes. `mailto` sends to the doc's owner (or `to`). `url` is a template for a
+ * Git issue or an ADO work item with the placeholders `{title}`, `{body}`, `{page}` and `{kind}`.
+ */
+export type FeedbackTarget = { kind: 'mailto'; to?: string } | { kind: 'url'; template: string };
 
 export interface IncidentOptions {
   /** Incident mode: timeline, navbar clock, after-action report page. */

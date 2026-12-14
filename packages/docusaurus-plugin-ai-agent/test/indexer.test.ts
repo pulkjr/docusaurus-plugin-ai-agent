@@ -39,7 +39,7 @@ describe('buildIndexData', () => {
       [
         '/docs/proc',
         [
-          { title: 'Step A', url: '/docs/proc/a/' },
+          { title: 'Step A', url: '/docs/proc/a/', copyOf: '/docs/shared/a/' },
           { title: 'Inline Step', url: undefined },
           { title: 'Nowhere', url: undefined },
         ],
@@ -63,11 +63,13 @@ describe('buildIndexData', () => {
     expect(proc.boost).toBe(1.25);
     expect(proc.section).toBe('Section');
     expect(proc.steps).toEqual([
-      { title: 'Step A', url: '/docs/proc/a' },
+      { title: 'Step A', url: '/docs/proc/a', copyOf: '/docs/shared/a' },
       { title: 'Inline Step', url: '/docs/proc#inline-step' },
       { title: 'Nowhere', url: undefined },
     ]);
     expect(manifest.pages.find((p) => p.url === '/docs/proc/a')!.partOf).toEqual(['/docs/proc']);
+    expect(manifest.pages.find((p) => p.url === '/docs/proc/a')!.copyOf).toBe('/docs/shared/a');
+    expect(proc.copyOf).toBeUndefined();
     expect(chunks.chunks).toHaveLength(2);
     expect(chunks.chunks.every((c, i) => c.id === i)).toBe(true);
   });

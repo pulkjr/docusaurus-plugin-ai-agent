@@ -6,6 +6,7 @@ import { streamChat } from '../../client/llm/chatClient.js';
 import { toApiError, type ApiError } from '../../client/llm/errors.js';
 import { incidents } from '../../client/useIncidents.js';
 import { useDocsData } from '../../client/hooks.js';
+import type { DocsData } from '../../client/data.js';
 import { findPage } from '../../client/data.js';
 import { useWorklog } from '../../client/useWorklog.js';
 import type { PageNote } from '../../client/annotations.js';
@@ -51,16 +52,14 @@ function markSent(notes: PageNote[], log: ReturnType<typeof useWorklog>, at = Da
  * "Email the process owner": a draft of the improvement notes for one
  * procedure, to send from the user's own mail app (the site never sends mail).
  */
-export default function OwnerEmail({
-  procedureTitle,
-  procedureUrl,
-  owners,
-  revision,
-  notes,
-  evidence,
-  context,
-  onClose,
-}: {
+export default function OwnerEmail(props: OwnerEmailProps) {
+  // The draft is built once from the index (source files, step links), so wait for it.
+  const { data, error } = useDocsData();
+  if (!data && !error) return <p role="status">Preparing the email…</p>;
+  return <OwnerEmailForm {...props} data={data} />;
+}
+
+interface OwnerEmailProps {
   procedureTitle: string;
   procedureUrl: string;
   owners?: string[];
@@ -70,15 +69,25 @@ export default function OwnerEmail({
   evidence?: PageNote[];
   context: string;
   onClose: () => void;
-}) {
+}
+
+function OwnerEmailForm({
+  procedureTitle,
+  procedureUrl,
+  owners,
+  revision,
+  notes,
+  evidence,
+  context,
+  onClose,
+  data,
+}: OwnerEmailProps & { data?: DocsData }) {
   const config = useAiConfig();
   const { apiKey, model, openKeyModal } = useAgent();
   const log = useWorklog();
-  const { data } = useDocsData();
   const sender = incidents.actor();
   // Rendered in the browser only; during SSR the site-relative URL is fine.
   const origin = typeof window === 'undefined' ? undefined : window.location.origin;
-  const procedurePage = data ? findPage(data, procedureUrl) : undefined;
   // Each step's own doc: its source file, owner and revision (plan E3).
   const steps: Record<string, StepTarget> = {};
   const quoted = new Map<string, PageNote>();
@@ -91,9 +100,7 @@ export default function OwnerEmail({
   const emailNotes = [...notes, ...Array.from(quoted.values())].sort((a, b) => a.at - b.at);
   if (data) {
     for (const n of emailNotes) {
-      const t =
-        steps[n.pageUrl] ??
-        resolveStepTarget(n, procedurePage, (u) => findPage(data, u), data.pages, origin);
+      const t = steps[n.pageUrl] ?? resolveStepTarget(n, (u) => findPage(data, u), origin);
       if (t) steps[n.pageUrl] = t;
     }
   }

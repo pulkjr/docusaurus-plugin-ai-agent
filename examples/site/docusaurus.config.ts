@@ -53,6 +53,8 @@ const config: Config = {
       {
         ...devAi,
         docsOwner: 'docs-team@example.com',
+        // Report a problem (plan E2): to the doc's owner. A `url` target (Git issue, ADO work item) is shown in the README.
+        feedback: { target: { kind: 'mailto' } },
         apiKeyHelpUrl: '/docs/ai-agent/api-key',
         index: {
           // Docs about the assistant itself shouldn't outrank runbooks in answers.

@@ -44,7 +44,7 @@ describe('resolveProcedures', () => {
     const res = await resolveProcedures(site, docs, opts);
     expect(res.get('/docs/proc')).toEqual([
       { title: 'Local', url: '/docs/proc/a' },
-      { title: 'Shared', url: '/docs/proc/b' },
+      { title: 'Shared', url: '/docs/proc/b', copyOf: '/docs/shared/b' },
       { title: 'Orig only', url: '/docs/shared/c' },
       { title: 'Missing', url: undefined },
     ]);

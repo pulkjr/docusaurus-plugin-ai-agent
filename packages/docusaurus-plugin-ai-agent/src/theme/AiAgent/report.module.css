@@ -1,0 +1,120 @@
+/* "Report a problem" (plan E2): the end-of-page button, the dialog and the answer action. Tokens only. */
+
+.pageRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--ai-agent-space-4);
+  font-size: var(--ai-agent-font-sm);
+}
+.answerActions {
+  margin-top: var(--ai-agent-space-1);
+}
+
+.dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-3);
+}
+.title {
+  margin: 0;
+}
+.muted {
+  margin: 0;
+  font-size: var(--ai-agent-font-sm);
+  color: var(--ai-agent-text-muted);
+}
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-2) var(--ai-agent-space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.kinds legend {
+  padding: 0;
+  margin-bottom: var(--ai-agent-space-1);
+  font-size: var(--ai-agent-font-sm);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ai-agent-space-1);
+  font-size: var(--ai-agent-font-md);
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--ai-agent-space-1) var(--ai-agent-space-3);
+  margin: 0;
+  font-size: var(--ai-agent-font-sm);
+}
+.facts dt {
+  font-weight: var(--ai-agent-weight-strong);
+}
+.facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-1);
+  font-size: var(--ai-agent-font-sm);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.text {
+  width: 100%;
+  padding: var(--ai-agent-space-2);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ifm-background-color);
+  color: inherit;
+  font: inherit;
+  font-size: var(--ai-agent-font-md);
+  font-weight: var(--ai-agent-weight-regular);
+}
+textarea.text {
+  resize: vertical;
+}
+.text[data-mono] {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: var(--ai-agent-font-sm);
+}
+.text[aria-invalid='true'] {
+  border-color: var(--ai-agent-danger-text);
+}
+.error {
+  margin: 0;
+  color: var(--ai-agent-danger-text);
+  font-size: var(--ai-agent-font-sm);
+  font-weight: var(--ai-agent-weight-regular);
+}
+.warn {
+  margin: 0;
+  padding: var(--ai-agent-space-1) var(--ai-agent-space-2);
+  border-left: 3px solid var(--ifm-color-warning-dark);
+  font-size: var(--ai-agent-font-sm);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ai-agent-space-2);
+}
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

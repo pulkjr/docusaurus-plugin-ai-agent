@@ -221,6 +221,7 @@ function RunNotes({ run, dayStart }: { run: Run; dayStart: number }) {
             owners={data ? findPage(data, run.procedureUrl)?.owners : undefined}
             revision={revisionOf(data ? findPage(data, run.procedureUrl) : undefined)}
             notes={improvements}
+            evidence={notes.filter((n) => n.kind === 'output')}
             context={`While working “${run.label || run.procedureTitle}”`}
             onClose={() => setEmailing(false)}
           />
