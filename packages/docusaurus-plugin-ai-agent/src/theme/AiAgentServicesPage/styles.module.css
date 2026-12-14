@@ -1,0 +1,136 @@
+/* Services page. Only --ai-agent-* tokens and Infima vars. */
+.page {
+  width: 100%;
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 2rem var(--ai-agent-space-4) 4rem;
+  font-size: var(--ai-agent-font-md);
+  line-height: var(--ai-agent-leading);
+}
+.header {
+  margin-bottom: var(--ai-agent-space-4);
+}
+.h1 {
+  margin: 0 0 var(--ai-agent-space-1);
+}
+.env {
+  margin: 0;
+  color: var(--ai-agent-text-muted);
+}
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-2);
+  margin-bottom: var(--ai-agent-space-2);
+}
+.filterLabel {
+  font-weight: var(--ai-agent-weight-strong);
+}
+.input {
+  width: 100%;
+  max-width: 28rem;
+  height: var(--ai-agent-control-height-lg);
+  padding: 0 var(--ai-agent-space-3);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-control);
+  background: var(--ai-agent-surface);
+  color: inherit;
+  font: inherit;
+}
+.input:focus-visible {
+  outline: 2px solid var(--ai-agent-accent);
+  outline-offset: 2px;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-2);
+}
+.count {
+  margin: var(--ai-agent-space-2) 0 var(--ai-agent-space-4);
+  color: var(--ai-agent-text-muted);
+  font-size: var(--ai-agent-font-sm);
+}
+.group {
+  margin-top: var(--ai-agent-space-4);
+}
+.h2 {
+  font-size: var(--ai-agent-font-lg);
+  font-weight: var(--ai-agent-weight-strong);
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--ai-agent-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-agent-space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--ai-agent-space-3) var(--ai-agent-space-4);
+  border: 1px solid var(--ai-agent-border);
+  border-radius: var(--ai-agent-radius-surface);
+  background: var(--ai-agent-surface);
+}
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ai-agent-space-2);
+}
+.cardIcon {
+  flex: none;
+  margin-top: 0.2rem;
+  color: var(--ai-agent-accent-text);
+}
+.cardName {
+  min-width: 0;
+  font-weight: var(--ai-agent-weight-strong);
+  overflow-wrap: anywhere;
+}
+.cardName:focus-visible {
+  outline: 2px solid var(--ai-agent-accent);
+  outline-offset: 2px;
+}
+.desc {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cardTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-agent-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tag {
+  padding: 0 var(--ai-agent-space-2);
+  border: 1px solid var(--ai-agent-border-strong);
+  border-radius: var(--ai-agent-radius-pill);
+  color: var(--ai-agent-text-muted);
+  font-size: var(--ai-agent-font-xs);
+}
+.host {
+  margin: auto 0 0;
+  color: var(--ai-agent-text-muted);
+  font-size: var(--ai-agent-font-xs);
+  overflow-wrap: anywhere;
+}
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* A link inside a sentence must not rely on colour alone. */
+.inlineLink {
+  text-decoration: underline;
+}

@@ -7,6 +7,7 @@ import ChatView from './ChatView.js';
 import ChatSwitcher from './ChatSwitcher.js';
 import WorkTracker from './WorkTracker.js';
 import IncidentClock from './IncidentClock.js';
+import EnvToolsMenu from './EnvToolsMenu.js';
 import MobileMenuItems from './MobileMenuItems.js';
 import { IconButton } from './Button.js';
 import { AgentIcon, CloseIcon, ExpandIcon, HelpIcon, KeyIcon, PlusIcon } from './icons.js';
@@ -23,6 +24,7 @@ export default function AiAgentNavbarItem({ mobile }: { mobile?: boolean; positi
     <>
       <IncidentClock />
       {worklog.enabled && <WorkTracker />}
+      <EnvToolsMenu />
       <AgentItem />
     </>
   );

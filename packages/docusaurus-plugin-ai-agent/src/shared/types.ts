@@ -200,6 +200,8 @@ export interface ClientConfig {
   servicesFileUrl: string;
   /** Route of the About page (environment status). */
   aboutRoute: string;
+  /** Route of the environment tools page (`services.routePath`). */
+  servicesRoute: string;
   endpoint?: string;
   chatModel?: string;
   embeddingModel?: string;

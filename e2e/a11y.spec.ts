@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { bigFile } from './helpers/services';
 import { ask, nonce, openChat, waitForRequests } from './helpers/resilience';
 
 /*
@@ -284,6 +285,50 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'about-services-invalid', ['main']);
     });
 
+    test('environment tools: the menu (default and with the filter) and /services', async ({
+      page,
+    }, info) => {
+      const URL = '**/_env/ai-agent.services.json';
+      await prime(page, '/');
+      const button = page.getByRole('button', { name: 'Environment tools' });
+      await button.click();
+      await expect(page.getByRole('menu', { name: 'Environment tools' })).toBeVisible();
+      await audit(page, info, 'env-tools-menu', [NAVBAR], NAVBAR_HOST);
+      await page.keyboard.press('Escape');
+
+      await page.route(URL, (r) => r.fulfill({ json: bigFile() }));
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Environment tools' }).click();
+      await expect(page.getByLabel('Filter tools')).toBeVisible();
+      await audit(page, info, 'env-tools-menu-filter', [NAVBAR], NAVBAR_HOST);
+      await page.getByLabel('Filter tools').fill('zzz');
+      await expect(page.getByText('No tools match.')).toBeVisible();
+      await audit(page, info, 'env-tools-menu-empty', [NAVBAR], NAVBAR_HOST);
+
+      await page.goto('/services');
+      await expect(page.getByTestId('services-shown')).toHaveText('13 of 13 services');
+      await audit(page, info, 'services-page-many', ['main']);
+      await page.getByLabel('Filter services').fill('zzz');
+      await expect(page.getByText('No services match.')).toBeVisible();
+      await audit(page, info, 'services-page-no-results', ['main']);
+
+      await page.unroute(URL);
+      await page.goto('/services');
+      await expect(page.getByTestId('services-shown')).toHaveText('3 of 3 services');
+      await audit(page, info, 'services-page-ok', ['main']);
+
+      await page.route(URL, (r) => r.fulfill({ status: 404, body: 'Not found' }));
+      await page.goto('/services');
+      await expect(page.getByTestId('services-none')).toBeVisible();
+      await audit(page, info, 'services-page-missing', ['main']);
+
+      await page.unroute(URL);
+      await page.route(URL, (r) => r.fulfill({ json: { schema: 'ai-agent.services/v9' } }));
+      await page.goto('/services');
+      await expect(page.getByTestId('services-bad')).toBeVisible();
+      await audit(page, info, 'services-page-invalid', ['main']);
+    });
+
     test('environment file: about page, AI off and the service notice', async ({ page }, info) => {
       await prime(page, '/about');
       await expect(page.getByTestId('ai-status')).toHaveText('On');
@@ -511,6 +556,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await prime(page, STEP, { key: true });
         const menu = await openMenu(page);
         await expect(menu.getByRole('button', { name: 'Ask the agent' })).toBeVisible();
+        await expect(menu.getByRole('link', { name: 'Environment tools' })).toBeVisible();
         await audit(page, info, 'narrow-menu', ['.navbar-sidebar']);
       });
 

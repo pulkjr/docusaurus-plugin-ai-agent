@@ -1,4 +1,4 @@
-import React, { type ButtonHTMLAttributes, type ReactNode } from 'react';
+import React, { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import styles from './styles.module.css';
 
 /**
@@ -59,21 +59,20 @@ export default function Button({
 }
 
 /** Square, icon-only button. `label` is required: it is the accessible name and tooltip. */
-export function IconButton({
-  label,
-  className,
-  children,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+export const IconButton = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & { label: string }
+>(function IconButton({ label, className, children, ...rest }, ref) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       {...rest}
+      ref={ref}
       className={[styles.iconButton, className].filter(Boolean).join(' ')}
     >
       {children}
     </button>
   );
-}
+});

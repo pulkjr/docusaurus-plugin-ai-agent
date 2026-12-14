@@ -75,6 +75,8 @@ export interface PluginOptions {
   worklog: WorklogOptions & { route: string };
   /** Incident mode: outage timeline + after-action report. */
   incident: IncidentOptions & { route: string };
+  /** The environment tools page (`servicesFile` lists them). */
+  services: { routePath: string };
   index: {
     /** Route prefixes to include (relative to baseUrl). Empty = everything. */
     includeRoutes: string[];
@@ -130,6 +132,7 @@ export type Options = Partial<
     | 'chatHistory'
     | 'worklog'
     | 'incident'
+    | 'services'
   >
 > & {
   index?: Partial<PluginOptions['index']>;
@@ -140,6 +143,7 @@ export type Options = Partial<
   chatHistory?: Partial<PluginOptions['chatHistory']>;
   worklog?: Partial<PluginOptions['worklog']>;
   incident?: Partial<PluginOptions['incident']>;
+  services?: Partial<PluginOptions['services']>;
 };
 
 export const DEFAULT_OPTIONS: Omit<PluginOptions, 'id'> = {
@@ -161,6 +165,7 @@ export const DEFAULT_OPTIONS: Omit<PluginOptions, 'id'> = {
       '/worklog',
       '/incident',
       '/about',
+      '/services',
       '**/tags',
       '/blog/archive',
       '/blog/page',
@@ -185,6 +190,7 @@ export const DEFAULT_OPTIONS: Omit<PluginOptions, 'id'> = {
   skills: { dir: 'ai-skills', disableBuiltins: false },
   chatHistory: { storage: 'local', maxChats: 20, retentionDays: 14 },
   worklog: { enabled: true, route: '/worklog', retentionDays: 60 },
+  services: { routePath: '/services' },
   incident: {
     enabled: true,
     route: '/incident',
@@ -300,6 +306,9 @@ const schema = Joi.object<PluginOptions>({
       .min(1)
       .max(365)
       .default(DEFAULT_OPTIONS.chatHistory.retentionDays),
+  }).default(),
+  services: Joi.object({
+    routePath: route.default(DEFAULT_OPTIONS.services.routePath),
   }).default(),
   worklog: Joi.object({
     enabled: Joi.boolean().default(DEFAULT_OPTIONS.worklog.enabled),

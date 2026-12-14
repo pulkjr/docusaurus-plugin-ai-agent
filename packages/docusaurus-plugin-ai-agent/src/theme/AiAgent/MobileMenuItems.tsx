@@ -7,8 +7,10 @@ import { useMilestones } from '../../client/useMilestones.js';
 import { formatDuration } from '../../client/incident.js';
 import { OPEN_MILESTONES_EVENT } from '../../client/milestoneAlerts.js';
 import { OPEN_TRACKER_EVENT } from '../../client/navEvents.js';
-import Button from './Button.js';
-import { AgentIcon, ChecklistIcon } from './icons.js';
+import Link from '@docusaurus/Link';
+import { useServices } from '../../client/useServices.js';
+import Button, { buttonClass } from './Button.js';
+import { AgentIcon, ChecklistIcon, ToolsIcon } from './icons.js';
 import styles from './styles.module.css';
 
 /** Closes the mobile menu. Rendered only inside NavbarMobileSidebarProvider (mobile=true). */
@@ -29,6 +31,7 @@ export default function MobileMenuItems() {
   const config = useAiConfig();
   const { setPanelOpen } = useAgent();
   const closeSidebar = useCloseMobileSidebar();
+  const services = useServices();
   const { active } = useIncidents();
   const ms = useMilestones(config.incident.enabled ? active : undefined);
 
@@ -92,6 +95,18 @@ export default function MobileMenuItems() {
           >
             Work tracker
           </Button>
+        </li>
+      )}
+      {services.status === 'ok' && services.itemCount > 0 && (
+        <li className="menu__list-item">
+          <Link
+            to={config.servicesRoute}
+            className={buttonClass('ghost', styles.menuButton)}
+            onClick={closeSidebar}
+          >
+            <ToolsIcon size={18} />
+            Environment tools
+          </Link>
         </li>
       )}
     </>

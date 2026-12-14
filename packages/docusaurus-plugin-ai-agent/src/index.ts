@@ -184,6 +184,7 @@ export default function pluginAiAgent(
         envFileUrl: envFileUrl(baseUrl, options.envFile),
         servicesFileUrl: envFileUrl(baseUrl, options.servicesFile),
         aboutRoute: joinUrl(baseUrl, options.aboutRoute),
+        servicesRoute: joinUrl(baseUrl, options.services.routePath),
         apiKeyHelpUrl: options.apiKeyHelpUrl,
         apiKeyCheckPath: options.apiKeyCheckPath,
         onboarding: options.onboarding,
@@ -228,6 +229,12 @@ export default function pluginAiAgent(
       actions.addRoute({
         path: config.chatPageRoute,
         component: '@theme/AiAgentChatPage',
+        exact: true,
+      });
+      // Always registered, like About: whether a services file exists is only known at runtime.
+      actions.addRoute({
+        path: config.servicesRoute,
+        component: '@theme/AiAgentServicesPage',
         exact: true,
       });
       actions.addRoute({
