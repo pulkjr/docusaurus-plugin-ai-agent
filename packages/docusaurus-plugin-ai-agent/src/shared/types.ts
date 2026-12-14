@@ -205,6 +205,8 @@ export interface ClientConfig {
   envFileUrl: string;
   /** Absolute path of the services file (`ai-agent.services/v1`). */
   servicesFileUrl: string;
+  /** Site-wide documentation owner (`docsOwner`): the last-resort report recipient. Site config, not environment data. */
+  docsOwner?: string;
   /** Route of the About page (environment status). */
   aboutRoute: string;
   /** Route of the environment tools page (`services.routePath`). */

@@ -19,13 +19,20 @@ export function parseCadenceDays(v: unknown): number | null {
   return days >= 1 && days <= 3650 ? days : null;
 }
 
-/** A front matter date (YAML dates arrive as Date objects) → "YYYY-MM-DD", or null. */
+/**
+ * A front matter date (YAML dates arrive as Date objects, read by their UTC date) →
+ * "YYYY-MM-DD", or null. A string keeps the date as written (a time zone never shifts the
+ * day) and an impossible date such as 2026-02-30 is rejected, not rolled over.
+ */
 export function parseReviewDate(v: unknown): string | null {
-  let d: Date | null = null;
-  if (v instanceof Date) d = v;
-  else if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v.trim())) d = new Date(v.trim());
-  if (!d || Number.isNaN(d.getTime())) return null;
-  return d.toISOString().slice(0, 10);
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10);
+  if (typeof v !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?![\d])/.exec(v.trim());
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return null;
+  return `${m[1]}-${m[2]}-${m[3]}`;
 }
 
 /** lastReviewed + cadence, as "YYYY-MM-DD". */
@@ -36,14 +43,14 @@ export function reviewDueDate(lastReviewed: string, cadenceDays: number): string
 /** "a@x.com, B" | ["a@x.com", "B"] → trimmed, de-duplicated list. Other types give []. */
 export function ownersOf(v: unknown): string[] {
   const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,;]/) : [];
-  return [
-    ...new Set(
+  return Array.from(
+    new Set(
       list
         .filter((x): x is string => typeof x === 'string')
         .map((x) => x.trim())
         .filter(Boolean),
     ),
-  ].slice(0, 20);
+  ).slice(0, 20);
 }
 
 export interface OwnerChoice {

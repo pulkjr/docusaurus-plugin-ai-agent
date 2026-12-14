@@ -92,7 +92,7 @@ export function buildProblemReport(i: ProblemInput): ProblemReport {
   if (i.output?.trim())
     lines.push('', 'Output seen:', outputExcerpt(i.output, i.excerpt ?? EXCERPT));
   if (i.context?.trim())
-    lines.push('', maskSecrets(clip(i.context.trim(), short ? CONTEXT_SHORT : CONTEXT_MAX)));
+    lines.push('', clip(maskSecrets(i.context).trim(), short ? CONTEXT_SHORT : CONTEXT_MAX));
   return { title, body: lines.join('\n').trim() + '\n' };
 }
 
@@ -123,11 +123,12 @@ export function reportRecipients(
   target: FeedbackTarget,
   step: StepTarget | undefined,
   pageTitle: string,
+  docsOwner?: string,
 ): Recipients {
   if (target.kind === 'mailto' && target.to) {
     return { emails: [target.to], named: [], notice: '' };
   }
-  return ownerRecipients([step], undefined, pageTitle);
+  return ownerRecipients([step], docsOwner ? [docsOwner] : undefined, pageTitle);
 }
 
 const VAR = /\{(title|body|page|kind)\}/g;

@@ -53,7 +53,7 @@ test.describe('report a problem (plan E2)', () => {
     expect(m.body).not.toContain('hunter2');
     expect(m.body).toContain('password=****');
     expect(m.body).toContain('Reporter: Ben');
-    expect(m.body).toMatch(/Revision: rev [0-9a-f]{4,}/);
+    expect(m.body).toMatch(/Revision: (rev [0-9a-f]{4,}|updated \d{4}-\d{2}-\d{2})/);
     expect(m.body).toContain(
       'Source file: examples/site/docs/runbooks/vcenter/restart-vcenter-services.md'.replace(
         'examples/site/',
@@ -128,6 +128,13 @@ test.describe('report a problem (plan E2)', () => {
     await prime(page, `${RUNBOOK}#verify`);
     await page.getByRole('button', { name: 'Report a problem' }).click();
     await expect(page.getByLabel('Section')).toHaveValue('verify');
+  });
+
+  test('a malformed hash does not stop the dialog from opening', async ({ page }) => {
+    await prime(page, `${RUNBOOK}#%E0%A4%A`);
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
+    await expect(page.getByLabel('Section')).toHaveValue('');
   });
 
   test('"This answer was wrong" pre-fills the question, the answer and its sources', async ({

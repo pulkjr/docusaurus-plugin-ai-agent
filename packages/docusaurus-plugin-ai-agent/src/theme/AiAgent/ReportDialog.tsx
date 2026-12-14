@@ -89,7 +89,7 @@ export default function ReportDialog() {
 }
 
 function ReportForm({ request, titleId }: { request: ReportRequest; titleId: string }) {
-  const { feedback } = useAiConfig();
+  const { feedback, docsOwner } = useAiConfig();
   const target = feedback?.target;
   const { data } = useDocsData();
   const { actor } = useIncidents();
@@ -145,7 +145,7 @@ function ReportForm({ request, titleId }: { request: ReportRequest; titleId: str
   const plan = target
     ? deliveryPlan({
         target,
-        recipients: reportRecipients(target, step, pageTitle),
+        recipients: reportRecipients(target, step, pageTitle, docsOwner),
         report,
         compact,
         page: link,

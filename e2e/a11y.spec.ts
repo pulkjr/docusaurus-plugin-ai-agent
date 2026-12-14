@@ -287,6 +287,52 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'report-answer-dialog', ['dialog[open]']);
     });
 
+    test('report a problem: the secret warning and the copy confirmation', async ({
+      page,
+    }, info) => {
+      await prime(page, '/docs/runbooks/vcenter/restart-vcenter-services');
+      await page.getByRole('button', { name: 'Report a problem' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Report a problem' });
+      await dialog.getByLabel(/What.s wrong/).fill('The command fails');
+      await dialog.getByLabel('Output you saw (optional)').fill('password=' + 'hunter' + '2');
+      await expect(dialog.getByRole('alert')).toContainText('password');
+      await audit(page, info, 'report-dialog-secret-warning', ['dialog[open]']);
+      await dialog.getByRole('button', { name: 'Copy report' }).click();
+      await expect(dialog.getByText(/Report copied|Could not copy/)).toBeVisible();
+      await audit(page, info, 'report-dialog-copy-status', ['dialog[open]']);
+    });
+
+    test('owner email: preparing, then the index unavailable', async ({ page }, info) => {
+      await page.clock.install({ time: new Date('2026-12-01T09:00:00Z') });
+      await prime(page, '/incident');
+      await declare(page, 'Index stalls');
+      await page.goto(STEP);
+      await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+      await page.getByRole('button', { name: /^Add this page to INC-/ }).click();
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Show note controls' }).click();
+      await page.getByRole('button', { name: 'Suggest an improvement' }).click();
+      await page
+        .getByPlaceholder('What should change in this procedure, and why?')
+        .fill('Name the cluster');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByText('Name the cluster')).toBeVisible();
+      await page.route('**/ai-agent/index.json', () => undefined);
+      await page.goto('/incident');
+      await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+      await page.getByRole('link', { name: 'Procedures' }).click();
+      await page.getByRole('button', { name: 'Email the process owner' }).click();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Preparing the email' }),
+      ).toBeVisible();
+      await audit(page, info, 'owner-email-preparing', ['main']);
+      await page.clock.fastForward(6000);
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Docs index unavailable' }),
+      ).toBeVisible();
+      await audit(page, info, 'owner-email-index-unavailable', ['main']);
+    });
+
     test('services file: about page section, ok with a skipped item, then missing', async ({
       page,
     }, info) => {

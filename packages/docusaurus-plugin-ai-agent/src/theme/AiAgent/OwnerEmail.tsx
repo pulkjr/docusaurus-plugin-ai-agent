@@ -53,11 +53,23 @@ function markSent(notes: PageNote[], log: ReturnType<typeof useWorklog>, at = Da
  * procedure, to send from the user's own mail app (the site never sends mail).
  */
 export default function OwnerEmail(props: OwnerEmailProps) {
-  // The draft is built once from the index (source files, step links), so wait for it.
+  // The draft is built from the index (source files, step links), so wait for it, but not
+  // forever: a stalled fetch must not leave "Preparing the email…" on screen.
   const { data, error } = useDocsData();
-  if (!data && !error) return <p role="status">Preparing the email…</p>;
+  const [gaveUp, setGaveUp] = useState(false);
+  const waiting = !data && !error && !gaveUp;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setGaveUp(true), INDEX_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [waiting]);
+  if (waiting) return <p role="status">Preparing the email…</p>;
   return <OwnerEmailForm {...props} data={data} />;
 }
+
+/** How long to wait for the docs index before drafting without it. */
+export const INDEX_WAIT_MS = 5000;
+export const INDEX_UNAVAILABLE = 'Docs index unavailable; source file and step link omitted.';
 
 interface OwnerEmailProps {
   procedureTitle: string;
@@ -191,6 +203,11 @@ function OwnerEmailForm({
           onChange={(e) => setTo(e.target.value)}
         />
       </label>
+      {!data && (
+        <p className={styles.warn} role="status">
+          {INDEX_UNAVAILABLE}
+        </p>
+      )}
       {!to.trim() && (
         <p className={styles.warn} role="status">
           {who.notice ||

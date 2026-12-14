@@ -237,6 +237,68 @@ describe('record versions', () => {
   });
 });
 
+describe('incident v3 fields (QA)', () => {
+  it('keeps citedUrls, indexVersion, page pins and annotation revisions through a save and a load', () => {
+    const rev = { commit: 'a1b2c3d', lastUpdatedAt: '2026-12-01T10:00:00.000Z' };
+    const base = JSON.parse(fixture('incident.v2.json')) as Incident;
+    const entries: Incident['entries'] = [
+      ...base.entries,
+      {
+        id: 'agent-1',
+        at: T0,
+        recordedAt: T0,
+        actor: 'Ana',
+        category: 'note',
+        source: 'agent',
+        text: 'Q: how do I restart vpxd?',
+        detail: 'Run service-control.',
+        citedUrls: ['/docs/p/restart', '/docs/p/check#verify'],
+        indexVersion: 'abc123def456',
+        persona: { id: 'ops', name: 'Ops' },
+      },
+      {
+        id: 'note-1',
+        at: T0,
+        recordedAt: T0,
+        actor: 'Ana',
+        category: 'note',
+        source: 'human',
+        text: 'Cmdlet renamed',
+        annotation: {
+          kind: 'improvement',
+          pageUrl: '/docs/p/check',
+          pageTitle: 'Check',
+          anchor: { headingId: 'verify', blockIndex: 2 },
+          stepN: 1,
+          revision: rev,
+        },
+      },
+    ];
+    const pages = [
+      {
+        url: '/docs/p',
+        title: 'P',
+        kind: 'procedure' as const,
+        pinnedAt: T0,
+        pinnedBy: 'Ana',
+        revision: rev,
+      },
+    ];
+    const inc: Incident = { ...base, id: 'v3-record', v: INCIDENT_VERSION, entries, pages };
+    const ls = new MemStorage();
+    const s = createIncidentStorage(ls);
+    expect(s.save(inc)).toBe(true);
+    const back = s.load('v3-record')!;
+    expect(back.v).toBe(INCIDENT_VERSION);
+    expect(back.entries).toEqual(entries);
+    expect(back.pages).toEqual(pages);
+    // Written back to storage as JSON: the same, field for field.
+    const raw = JSON.parse(ls.getItem(INCIDENT_PREFIX + 'v3-record')!) as Incident;
+    expect(raw.entries).toEqual(entries);
+    expect(raw.pages).toEqual(pages);
+  });
+});
+
 describe('retention', () => {
   const run = (id: string, extra: Partial<Run> = {}): Run => ({
     ...(JSON.parse(fixture('run.v0.json')) as Run),

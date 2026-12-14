@@ -61,7 +61,12 @@ export default function ReportProblem(): React.JSX.Element | null {
         variant="ghost"
         title="Say that this page is wrong, outdated, missing something or unclear"
         onClick={() => {
-          const id = decodeURIComponent(window.location.hash.slice(1));
+          let id = window.location.hash.slice(1);
+          try {
+            id = decodeURIComponent(id);
+          } catch {
+            /* a malformed hash: use it as written */
+          }
           openReport({
             pageUrl: page.url,
             ...(id && page.headings.some((h) => h.id === id) ? { headingId: id } : {}),

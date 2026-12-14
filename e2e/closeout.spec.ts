@@ -207,6 +207,41 @@ test.describe('procedures in an incident', () => {
     expect(decoded).not.toContain('hunter2');
   });
 
+  test('owner email: a docs index that never loads is waited for, then the draft goes without it', async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date('2026-12-01T09:00:00Z') });
+    await setup(page);
+    await declare(page, 'Index stalls');
+    await page.goto(STEP);
+    await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+    await page.getByRole('button', { name: /^Add this page to INC-/ }).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Show note controls' }).click();
+    await page.getByRole('button', { name: 'Suggest an improvement' }).click();
+    await page
+      .getByPlaceholder('What should change in this procedure, and why?')
+      .fill('Name the cluster');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Name the cluster')).toBeVisible();
+
+    // From here the index request hangs.
+    await page.route('**/ai-agent/index.json', () => undefined);
+    await page.goto('/incident');
+    await page.getByRole('button', { name: /^Incident SEV2/ }).click();
+    await page.getByRole('link', { name: 'Procedures' }).click();
+    await page.getByRole('button', { name: 'Email the process owner' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Preparing the email' })).toBeVisible();
+    await page.clock.fastForward(6000);
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Docs index unavailable' }),
+    ).toBeVisible();
+    const body = await page.getByRole('textbox', { name: 'Message' }).inputValue();
+    expect(body).toContain('Name the cluster');
+    expect(body).not.toContain('Source file:');
+    expect(body).not.toContain('Step link:');
+  });
+
   test('without an incident, notes go to the work log run and its ADO export', async ({ page }) => {
     await setup(page, STEP);
     await expect(page.getByText('Notes go to the work log')).toBeVisible();

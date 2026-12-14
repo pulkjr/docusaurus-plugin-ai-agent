@@ -80,7 +80,7 @@ const CONTROL = /[\u0000-\u001f]/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** Query parameters that look like they carry a secret. The file is public. */
 const SECRET_PARAM =
-  /(^|[_-])(token|key|password|passwd|pwd|secret|sig|signature|apikey|auth|authorization|bearer|credential|credentials)$/i;
+  /(token|secret|passw|pwd|signature|credential|session|bearer|auth(?!or)|key(?![a-z])|(^|[^a-z])sig([^a-z]|$))/i;
 
 export type IconClass =
   | { kind: 'builtin'; name: ServiceIconName }
@@ -106,8 +106,14 @@ export function classifyIcon(icon: unknown): IconClass {
       kind: 'rejected',
       reason: `is not a built-in icon (${SERVICE_ICON_NAMES.join(', ')})`,
     };
-  if (v.includes('..') || v.includes('//') || v.includes('\\') || CONTROL.test(v))
-    return { kind: 'rejected', reason: 'must not contain "..", "//" or backslashes' };
+  if (
+    v.includes('%') ||
+    v.includes('..') ||
+    v.includes('//') ||
+    v.includes('\\') ||
+    CONTROL.test(v)
+  )
+    return { kind: 'rejected', reason: 'must not contain "..", "//", backslashes or % escapes' };
   if (!ENV_ICON.test(v))
     return {
       kind: 'rejected',
@@ -129,6 +135,20 @@ export function serviceUrlProblem(v: string): string | null {
   if (u.username || u.password) return 'must not contain credentials';
   for (const name of Array.from(u.searchParams.keys()))
     if (SECRET_PARAM.test(name)) return `must not carry a secret in the query ("${name}")`;
+  if (u.hash.length > 1) {
+    const frag = u.hash.slice(1).replace(/^[?]/, '');
+    for (const part of frag.split(/[&;]/)) {
+      const name = part.split('=')[0] ?? '';
+      let dec = name;
+      try {
+        dec = decodeURIComponent(name);
+      } catch {
+        /* keep the raw name */
+      }
+      if (part.includes('=') && SECRET_PARAM.test(dec))
+        return `must not carry a secret in the fragment ("${dec}")`;
+    }
+  }
   return null;
 }
 

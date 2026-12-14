@@ -87,6 +87,22 @@ describe('buildProblemReport (E2)', () => {
   });
 });
 
+describe('mask before clip (QA)', () => {
+  it('leaves no fragment of a token that straddles the context cut', () => {
+    const token = 'gh' + 'p_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
+    for (const offset of [0, 2, 6, 15, 30]) {
+      const context = 'x'.repeat(3000 - 4 - offset) + ' ' + 'tok=' + token + ' tail';
+      const { body } = buildProblemReport(input({ context }));
+      for (let i = 4; i + 4 <= token.length; i++) expect(body).not.toContain(token.slice(i, i + 4));
+      const short = buildProblemReport(
+        input({ context: 'y'.repeat(590) + ' ' + token, excerpt: EXCERPT_SHORT }),
+      );
+      for (let i = 4; i + 4 <= token.length; i++)
+        expect(short.body).not.toContain(token.slice(i, i + 4));
+    }
+  });
+});
+
 describe('answerContext (E2)', () => {
   it('has the question, answer, sources and index version, masked', () => {
     const c = answerContext({
@@ -224,6 +240,19 @@ describe('delivery (E2)', () => {
     expect(d2.truncated).toBe(true);
     expect(d2.copy).toBe(big.body);
     expect(d2.href.length).toBeLessThanOrEqual(URL_MAX);
+  });
+});
+
+describe('report recipient fallback (QA)', () => {
+  it('uses docsOwner when the answer has no source page', () => {
+    const r = reportRecipients({ kind: 'mailto' }, undefined, 'Chat', 'docs@example.com');
+    expect(r.emails).toEqual(['docs@example.com']);
+    expect(reportRecipients({ kind: 'mailto' }, undefined, 'Chat').emails).toEqual([]);
+    // A doc's own owner still comes first.
+    const step: StepTarget = { url: '/x', title: 'x', owners: ['own@example.com'] };
+    expect(reportRecipients({ kind: 'mailto' }, step, 'x', 'docs@example.com').emails).toEqual([
+      'own@example.com',
+    ]);
   });
 });
 

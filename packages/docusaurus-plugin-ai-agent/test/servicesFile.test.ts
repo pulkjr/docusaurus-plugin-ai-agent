@@ -138,6 +138,32 @@ describe('parseServicesFile', () => {
   });
 });
 
+describe('encoded paths and secret names (QA)', () => {
+  it.each([
+    '_env/%2e%2e/x.svg',
+    '_env/%2E%2E/x.svg',
+    '_env/a%2fb.svg',
+    '_env/a%5cb.svg',
+    '_env/.%2e/x.svg',
+  ])('rejects the icon %s', (icon) => {
+    expect(classifyIcon(icon).kind).toBe('rejected');
+  });
+  it.each([
+    ['https://a.example/?accesstoken=1', 'secret'],
+    ['https://a.example/?sessionid=1', 'secret'],
+    ['https://a.example/?apiKey=1', 'secret'],
+    ['https://a.example/#access_token=abc', 'fragment'],
+    ['https://a.example/#/page?id=1&client_secret=x', 'fragment'],
+    ['https://a.example/?keyword=vpn&author=ana&q=x', null],
+    ['https://a.example/#section-2', null],
+    ['https://a.example/#tab=keys-list', null],
+  ])('%s', (url, why) => {
+    const res = serviceUrlProblem(url);
+    if (why === null) expect(res).toBeNull();
+    else expect(res).toContain(why);
+  });
+});
+
 describe('serviceUrlProblem', () => {
   it.each([
     ['https://a.corp.example/ui/', null],

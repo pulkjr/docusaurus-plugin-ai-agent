@@ -143,7 +143,7 @@ export function buildIndexData(
       if (!s.url) continue;
       const stepPage = byUrl.get(normalizeRoute(s.url));
       if (stepPage && stepPage !== proc) {
-        stepPage.partOf = [...new Set([...(stepPage.partOf ?? []), proc.url])];
+        stepPage.partOf = Array.from(new Set([...(stepPage.partOf ?? []), proc.url]));
         if (s.copyOf) stepPage.copyOf = normalizeRoute(s.copyOf);
         if (!stepPage.owners && proc.owners?.length && proc.ownerSource !== 'default') {
           stepPage.owners = proc.owners;
@@ -247,7 +247,7 @@ export async function collectFromBuild(args: {
 }): Promise<PageInput[]> {
   const { outDir, baseUrl, routesPaths, opts } = args;
   const inputs: PageInput[] = [];
-  const routes = [...new Set(routesPaths)].filter(
+  const routes = Array.from(new Set(routesPaths)).filter(
     (r) => shouldIndex(r, baseUrl, opts.index) && !args.noIndex(r),
   );
   await Promise.all(

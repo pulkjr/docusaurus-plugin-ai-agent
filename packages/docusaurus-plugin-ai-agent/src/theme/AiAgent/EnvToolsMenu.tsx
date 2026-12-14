@@ -156,7 +156,7 @@ export default function EnvToolsMenu() {
                     role="menuitem"
                     tabIndex={-1}
                     className={styles.item}
-                    onClick={() => close(false)}
+                    onClick={() => close(true)}
                   >
                     <ServiceIcon icon={it.icon} size={18} className={styles.itemIcon} />
                     <span className={styles.itemText}>
@@ -172,7 +172,7 @@ export default function EnvToolsMenu() {
               role="menuitem"
               tabIndex={-1}
               className={styles.all}
-              onClick={() => close(false)}
+              onClick={() => close(true)}
             >
               All services →
             </Link>

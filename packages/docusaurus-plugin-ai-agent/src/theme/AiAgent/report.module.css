@@ -101,7 +101,7 @@ textarea.text {
 .warn {
   margin: 0;
   padding: var(--ai-agent-space-1) var(--ai-agent-space-2);
-  border-left: 3px solid var(--ifm-color-warning-dark);
+  border-left: 3px solid var(--ai-agent-warning-text);
   font-size: var(--ai-agent-font-sm);
 }
 .actions {

@@ -64,6 +64,20 @@ test.describe('navbar menu', () => {
     await expect(btn).toHaveAttribute('aria-expanded', 'false');
   });
 
+  test('choosing an item with Enter returns focus to the menu button', async ({ page }) => {
+    await page.context().route('https://**/*', (r) => r.fulfill({ body: 'ok' }));
+    await page.goto('/');
+    const btn = toolsButton(page);
+    await btn.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem').first()).toBeFocused();
+    const popup = page.context().waitForEvent('page');
+    await page.keyboard.press('Enter');
+    await (await popup).close();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(btn).toBeFocused();
+  });
+
   test('Tab closes the menu', async ({ page }) => {
     await page.goto('/');
     await toolsButton(page).click();
@@ -168,6 +182,18 @@ test.describe('/services', () => {
     await expect(page.getByText('No services match.')).toBeVisible();
     await box.fill('');
     await expect(page).toHaveURL(/\/services$/);
+  });
+
+  test('a client-side navigation to /services?q= updates the filter', async ({ page }) => {
+    await page.route(URL, (r) => r.fulfill({ json: bigFile() }));
+    await page.goto('/services');
+    await expect(page.getByTestId('services-shown')).toHaveText('13 of 13 services');
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/services?q=vcenter%2003');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    });
+    await expect(page.getByLabel('Filter services')).toHaveValue('vcenter 03');
+    await expect(page.getByTestId('services-shown')).toHaveText('1 of 13 services');
   });
 
   test('tag buttons filter and toggle, and ?tag= pre-selects', async ({ page }) => {

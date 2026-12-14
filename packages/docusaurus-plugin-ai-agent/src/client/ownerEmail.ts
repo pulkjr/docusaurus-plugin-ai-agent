@@ -18,6 +18,8 @@ export interface StepTarget {
   /** Source file of the doc holding the step text (the included doc, not a generated copy). */
   sourcePath?: string;
   owners?: string[];
+  /** The site-wide default owner, used only when nobody else is named (E4 order). */
+  defaultOwners?: string[];
   revision?: DocRevision;
   /** Link to edit the source (from the index); render only through `safeHref`. */
   editUrl?: string;
@@ -136,6 +138,20 @@ export function improvementEmailTemplate(i: EmailInput): EmailDraft {
 }
 
 /**
+ * Owners for a step: the doc's own, else (when the original only has the default
+ * owner) the step page's, which come from the procedure. Defaults go last.
+ */
+function stepOwners(doc: DocPage, page: DocPage): Pick<StepTarget, 'owners' | 'defaultOwners'> {
+  const own = (p: DocPage) => (p.owners?.length && p.ownerSource !== 'default' ? p.owners : []);
+  const owners = own(doc).length ? own(doc) : own(page);
+  const dflt = [...(doc.owners ?? []), ...(page.owners ?? [])].filter((o) => !owners.includes(o));
+  return {
+    ...(owners.length ? { owners } : {}),
+    ...(!owners.length && dflt.length ? { defaultOwners: Array.from(new Set(dflt)) } : {}),
+  };
+}
+
+/**
  * The doc that holds the text of the step a note was taken on. A step may be a
  * build-time copy of an included file: the index records the original as
  * `copyOf` (exact, from the `include::` line), and that doc is the source.
@@ -155,7 +171,7 @@ export function resolveStepTarget(
     url: origin ? absoluteUrl(path, origin) : path,
     title: page.title || note.pageTitle,
     ...(doc.sourcePath ? { sourcePath: doc.sourcePath } : {}),
-    ...(doc.owners?.length ? { owners: doc.owners } : {}),
+    ...stepOwners(doc, page),
     ...(revisionOf(doc) ? { revision: revisionOf(doc)! } : {}),
     ...(doc.editUrl ? { editUrl: doc.editUrl } : {}),
   };
@@ -183,7 +199,8 @@ export function ownerRecipients(
   const owners = emailsOf(fromSteps).length
     ? fromSteps
     : [...fromSteps, ...(procedureOwners ?? [])];
-  const uniq = Array.from(new Set(owners));
+  const defaults = steps.flatMap((s) => s?.defaultOwners ?? []);
+  const uniq = Array.from(new Set(owners.length ? owners : defaults));
   const emails = emailsOf(uniq);
   const named = uniq.filter((o) => !emails.includes(o));
   const notice = emails.length

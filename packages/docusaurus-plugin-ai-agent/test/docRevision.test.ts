@@ -8,7 +8,7 @@ import {
   reviewProblems,
   summarizeOwnership,
 } from '../src/node/ownership.js';
-import { lastCommits } from '../src/node/revision.js';
+import { lastCommits, parseLastCommits, SHALLOW_NOTE } from '../src/node/revision.js';
 import { buildIndexData, isoFromDocs, type PageInput } from '../src/node/indexer.js';
 import { DEFAULT_OPTIONS, validateOptions, type PluginOptions } from '../src/options.js';
 import { revisionOf, revisionText } from '../src/client/revision.js';
@@ -149,9 +149,15 @@ describe('review cadence', () => {
   it('reads lastReviewed from strings and YAML dates only', () => {
     expect(parseReviewDate('2026-09-01')).toBe('2026-09-01');
     expect(parseReviewDate(new Date('2026-09-01T00:00:00Z'))).toBe('2026-09-01');
-    for (const bad of ['yesterday', '2026-13-45', 5, undefined]) {
+    for (const bad of ['yesterday', '2026-13-45', '2026-02-30', '2025-02-29', 5, undefined]) {
       expect(parseReviewDate(bad)).toBeNull();
     }
+    expect(parseReviewDate('2024-02-29')).toBe('2024-02-29');
+    // A time zone never shifts the day as written; a YAML Date is read by its UTC date.
+    expect(parseReviewDate('2026-03-01T23:30:00-05:00')).toBe('2026-03-01');
+    expect(parseReviewDate('2026-03-01T00:30:00+09:00')).toBe('2026-03-01');
+    expect(parseReviewDate(new Date('2026-03-01T23:30:00-05:00'))).toBe('2026-03-02');
+    expect(parseReviewDate(new Date('x'))).toBeNull();
   });
 
   it('computes reviewDue and the summary from the build date', () => {
@@ -256,30 +262,58 @@ describe('revision in the index (plan E1)', () => {
     expect(isoFromDocs(0)).toBeUndefined();
   });
 
-  it('gets commits through a bounded, failure-tolerant git call', async () => {
-    let running = 0;
-    let peak = 0;
-    const run = vi.fn(async (_cwd: string, file: string) => {
-      running++;
-      peak = Math.max(peak, running);
-      await new Promise((r) => setTimeout(r, 1));
-      running--;
-      if (file === 'docs/err.md') throw new Error('not a git repository');
-      return file === 'docs/none.md' ? '\n' : 'abc1234\n';
+  it('maps each file to its newest commit in one git pass', async () => {
+    const log = [
+      '\u0001bbbb222',
+      'docs/a.md',
+      'docs/sub/c.md',
+      '',
+      '\u0001aaaa111',
+      'docs/a.md',
+      'docs/b.md',
+      '',
+    ].join('\n');
+    const run = vi.fn(async (_cwd: string, args: string[]) =>
+      args[0] === 'rev-parse' ? 'false\n' : log,
+    );
+    const out = await lastCommits(
+      '/site',
+      ['docs/a.md', 'docs/b.md', 'docs/sub/c.md', 'docs/x.md'],
+      run,
+    );
+    expect(out.shallow).toBe(false);
+    expect(Object.fromEntries(out.commits)).toEqual({
+      'docs/a.md': 'bbbb222',
+      'docs/b.md': 'aaaa111',
+      'docs/sub/c.md': 'bbbb222',
     });
-    const files = [
-      'docs/a.md',
-      'docs/err.md',
-      'docs/none.md',
-      'docs/a.md',
-      ...Array.from({ length: 20 }, (_, i) => `docs/${i}.md`),
-    ];
-    const out = await lastCommits('/site', files, run, 4);
-    expect(out.get('docs/a.md')).toBe('abc1234');
-    expect(out.has('docs/err.md')).toBe(false);
-    expect(out.has('docs/none.md')).toBe(false);
-    expect(peak).toBeLessThanOrEqual(4);
-    expect(run).toHaveBeenCalledTimes(23);
+    expect(run).toHaveBeenCalledTimes(2);
+    const args = run.mock.calls[1]![1];
+    expect(args).toContain('--no-renames');
+    expect(args.slice(args.indexOf('--') + 1)).toEqual(['docs']);
+  });
+
+  it('records no commit in a shallow clone, and says why', async () => {
+    const run = vi.fn(async (_cwd: string, args: string[]) =>
+      args[0] === 'rev-parse' ? 'true\n' : 'never used',
+    );
+    const out = await lastCommits('/site', ['docs/a.md'], run);
+    expect(out.shallow).toBe(true);
+    expect(out.commits.size).toBe(0);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(SHALLOW_NOTE).toContain('shallow clone');
+    expect(SHALLOW_NOTE).toContain('fetch-depth: 0');
+  });
+
+  it('does not throw without git, and ignores malformed output', async () => {
+    const fail = vi.fn(async () => {
+      throw new Error('spawn git ENOENT');
+    });
+    expect(await lastCommits('/site', ['docs/a.md'], fail)).toEqual({
+      commits: new Map(),
+      shallow: false,
+    });
+    expect(parseLastCommits('junk\n\u0001not a hash\ndocs/a.md\n').size).toBe(0);
   });
 });
 

@@ -29,6 +29,12 @@ function Catalog({ file }: { file: ServicesFile }) {
   const initial = useMemo(() => parseServicesQuery(search), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [q, setQ] = useState(initial.q);
   const [tag, setTag] = useState(initial.tag);
+  // A client-side navigation to /services?q=x (the router location changed) updates the filter.
+  useEffect(() => {
+    const next = parseServicesQuery(search);
+    setQ(next.q);
+    setTag(next.tag);
+  }, [search]);
   const tags = useMemo(() => allTags(file), [file]);
   const sections = useMemo(() => pageSections(file, { q, tag }), [file, q, tag]);
   const total = totalItems(file);

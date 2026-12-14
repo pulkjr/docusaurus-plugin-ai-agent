@@ -95,6 +95,32 @@ describe('step target (E3)', () => {
   });
 });
 
+describe('step owners when the original only has the default owner (QA)', () => {
+  const dflt = page('/docs/shared/check', {
+    sourcePath: 'docs/shared/check.md',
+    owners: ['docs-team@x.example'],
+    ownerSource: 'default',
+  });
+  const stepCopy = page('/docs/p/check', {
+    owners: ['proc@x.example'],
+    ownerSource: 'procedure',
+    copyOf: dflt.url,
+  });
+  const lk = (u: string) => [dflt, stepCopy].find((p) => p.url === u);
+  it("uses the step's (procedure) owners, not the default", () => {
+    const t = resolveStepTarget(note(), lk)!;
+    expect(t.owners).toEqual(['proc@x.example']);
+    expect(ownerRecipients([t], ['p2@x.example'], 'P').emails).toEqual(['proc@x.example']);
+  });
+  it('keeps the default last: the procedure owner beats it, and it is used when nothing else is', () => {
+    const bare = { ...stepCopy, owners: ['docs-team@x.example'], ownerSource: 'default' as const };
+    const t = resolveStepTarget(note(), (u) => (u === bare.url ? bare : lk(u)))!;
+    expect(t.owners).toBeUndefined();
+    expect(ownerRecipients([t], ['p2@x.example'], 'P').emails).toEqual(['p2@x.example']);
+    expect(ownerRecipients([t], undefined, 'P').emails).toEqual(['docs-team@x.example']);
+  });
+});
+
 describe('owner email body (E3)', () => {
   const base = (extra = {}) => ({
     procedureTitle: 'vCenter down',

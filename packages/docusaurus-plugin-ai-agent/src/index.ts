@@ -12,7 +12,7 @@ import {
   normalizeRoute,
   writeIndexFiles,
 } from './node/indexer.js';
-import { lastCommits } from './node/revision.js';
+import { lastCommits, SHALLOW_NOTE } from './node/revision.js';
 import { formatSummary, reviewProblems, summarizeOwnership } from './node/ownership.js';
 import { buildStamp } from './node/buildStamp.js';
 import { DATA_DIR, PLUGIN_NAME, type ClientConfig, type Skill } from './shared/types.js';
@@ -41,9 +41,14 @@ function collectDocs(docsContents: unknown[]): DocMeta[] {
 }
 
 /** Fill in each doc's last commit (a short hash). Quietly leaves it out when git can't say. */
-async function addCommits(siteDir: string, docs: DocMeta[]): Promise<void> {
+async function addCommits(
+  siteDir: string,
+  docs: DocMeta[],
+  note?: (line: string) => void,
+): Promise<void> {
   const files = docs.map((d) => d.source.replace(/^@site[\\/]/, ''));
-  const commits = await lastCommits(siteDir, files);
+  const { commits, shallow } = await lastCommits(siteDir, files);
+  if (shallow) note?.(SHALLOW_NOTE);
   for (const d of docs) {
     const c = commits.get(d.source.replace(/^@site[\\/]/, ''));
     if (c) d.commit = c;
@@ -183,6 +188,7 @@ export default function pluginAiAgent(
         builtAt: stamp.builtAt,
         envFileUrl: envFileUrl(baseUrl, options.envFile),
         servicesFileUrl: envFileUrl(baseUrl, options.servicesFile),
+        ...(options.docsOwner?.trim() ? { docsOwner: options.docsOwner.trim() } : {}),
         aboutRoute: joinUrl(baseUrl, options.aboutRoute),
         servicesRoute: joinUrl(baseUrl, options.services.routePath),
         apiKeyHelpUrl: options.apiKeyHelpUrl,
@@ -251,7 +257,7 @@ export default function pluginAiAgent(
       if (!isDevServer) return;
       const docsContents = Object.values(allContent['docusaurus-plugin-content-docs'] ?? {});
       const docs = collectDocs(docsContents);
-      await addCommits(siteDir, docs);
+      await addCommits(siteDir, docs, (l) => log.info(l));
       const steps = await resolveProcedures(siteDir, docs, options.procedure);
       const inputs = await collectFromSources(siteDir, docs);
       const data = buildIndexData(inputs, steps, options, baseUrl);
@@ -276,7 +282,7 @@ export default function pluginAiAgent(
         .map((p) => p.content);
       const docs = collectDocs(docsContents);
       const docsByPermalink = new Map(docs.map((d) => [normalizeRoute(d.permalink), d]));
-      await addCommits(siteDir, docs);
+      await addCommits(siteDir, docs, (l) => log.info(l));
       const steps = await resolveProcedures(siteDir, docs, options.procedure);
       const inputs = await collectFromBuild({
         outDir,
