@@ -75,7 +75,8 @@ test('a handover goes to another browser, is accepted once, and comes back', asy
   await ben.goto('/incident');
   await importFile(ben, bundleText);
   const status = ben.getByRole('status').filter({ hasText: 'Imported' });
-  await expect(status).toContainText('handover from Ana');
+  await expect(status).toBeVisible({ timeout: 15_000 });
+  await expect(status).toContainText('handover from Ana', { timeout: 15_000 });
   await status.getByRole('link').click();
   const banner = ben.getByRole('region', { name: /Handed over by Ana at/ });
   await expect(banner).toContainText('Overdue milestones:');

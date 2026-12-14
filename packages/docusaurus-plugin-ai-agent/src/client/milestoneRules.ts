@@ -277,13 +277,22 @@ export const needsSentText = (rule: Pick<MilestoneRule, 'satisfiedBy'>): boolean
 const PROMISE =
   /\b(?:will|won'?t|going to|about to|gonna|to be|plan(?:s|ning)? to|need(?:s)? to|should|shall)\s+(?:\w+\s+){0,3}?(?:post(?:ed)?|send|sent|email(?:ed)?|publish(?:ed)?|update|share|notify|announce)\b|\b(?:post|send|email|update)(?:ing)?\s+(?:\w+\s+){0,2}?(?:soon|shortly|later|in \d+)\b|\bwill follow\b/i;
 
+/** "will be updated", "to be notified", "going to be posted": a send in the future passive. */
+const FUTURE_PASSIVE =
+  /\b(?:will|to be|going to)\s+(?:\w+\s+){0,3}?(?:posted|sent|emailed|published|notified|shared|updated|informed|messaged|paged|broadcast)\b/i;
+
+/** Negation or a future marker: a clause with one of these did not send anything. */
+const NOT_NOW = /\b(?:not|no|yet|will|to be|going to|shortly|soon)\b|n't/i;
+
 /** A past-tense send verb: something was sent, whatever else the note promises. */
 const SENT =
   /\b(?:posted|sent|emailed|published|notified|shared|updated|informed|messaged|paged|broadcast)\b/i;
 
 /** Something was sent (a clause with a past-tense send verb that is not itself a promise). */
 const hasSentClause = (t: string): boolean =>
-  t.split(/[.!?;\n,]+|\s[-\u2013]\s|\sand\s/i).some((c) => SENT.test(c) && !PROMISE.test(c));
+  t
+    .split(/[.!?;\n,]+|\s[-\u2013]\s|\sand\s/i)
+    .some((c) => SENT.test(c) && !NOT_NOW.test(c) && !PROMISE.test(c));
 
 /** Nothing was sent: every sentence only says something is coming. */
 const onlyPromises = (t: string): boolean => {
@@ -292,7 +301,12 @@ const onlyPromises = (t: string): boolean => {
     .split(/[.!?;\n]+/)
     .map((x) => x.trim())
     .filter(Boolean);
-  return parts.length > 0 && parts.every((x) => PROMISE.test(x));
+  return (
+    parts.length > 0 &&
+    parts.every(
+      (x) => PROMISE.test(x) || FUTURE_PASSIVE.test(x) || (SENT.test(x) && NOT_NOW.test(x)),
+    )
+  );
 };
 
 const recordedOf = (e: { at: number; recordedAt?: number }) => e.recordedAt ?? e.at;

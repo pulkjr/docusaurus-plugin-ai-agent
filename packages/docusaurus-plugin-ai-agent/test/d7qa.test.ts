@@ -10,6 +10,7 @@ import {
   setFields,
   setRole,
   signOffReview,
+  withdrawSignoff,
   removeAction,
   addAction,
   type Incident,
@@ -110,7 +111,7 @@ describe('M2: a sign-off stays with the text it was given on', () => {
 
   it('drops a sign-off older than the last edit', () => {
     const a = signOffReview(draft(), 'Ben', '', T0 + 2);
-    const edited = { ...a, review: { ...a.review, lastEditedAt: T0 + 3 } };
+    const edited = { ...a, review: { ...a.review, draft: 'Draft X2', lastEditedAt: T0 + 3 } };
     const r = merge(edited, a, T0 + 4).incident.review;
     expect(r.reviewedAt).toBeUndefined();
   });
@@ -250,5 +251,74 @@ describe('m4: import counts', () => {
     imp = addAction(imp, { text: 'four', owner: 'A' }, T0 + 2 * MIN);
     imp = removeAction(imp, imp.actions.at(-1)!.id, 'Ana', T0 + 3 * MIN);
     expect(merge(local, imp, T0 + H).added.actions).toBe(1);
+  });
+});
+
+describe('N1: promises and negations do not count as sent', () => {
+  const status = (text: string) => {
+    const inc = addEntry(
+      fresh(),
+      { category: 'comms', text, source: 'human' },
+      'Ana',
+      T0 + 10 * MIN,
+    );
+    return scheduleOf(inc, inc.milestoneRules!, T0 + 11 * MIN).filter(
+      (d) => d.ruleId === 'status-update' && d.doneAt !== undefined,
+    ).length;
+  };
+  it.each([
+    'Status page will be updated at 15:00',
+    'Customers will be notified shortly',
+    'Leadership to be informed after the bridge',
+    'Update not sent yet',
+    "Haven't emailed leadership yet, will send soon",
+  ])('does not count %s', (t) => expect(status(t)).toBe(0));
+  it.each(['Update posted at 14:02Z', 'Posted status to Teams, will post again at 15:00'])(
+    'counts %s',
+    (t) => expect(status(t)).toBeGreaterThan(0),
+  );
+});
+
+describe('N2: an entry without recordedAt does not block later decisions', () => {
+  it('a later role change still wins', () => {
+    let a = setRole(fresh(), 'ic', 'Ana', 'Ana', T0);
+    a = {
+      ...a,
+      entries: a.entries.map((e) =>
+        e.change?.field === 'roles.ic'
+          ? (({ recordedAt: _r, ...rest }) => rest as unknown as typeof e)(e)
+          : e,
+      ),
+    };
+    const b = setRole(clone(a), 'ic', 'Ben', 'Ben', T0 + H);
+    expect(merge(clone(a), b, T0 + 2 * H).incident.roles.ic).toBe('Ben');
+  });
+});
+
+describe('N3: sign-off merge is the same in both directions', () => {
+  it('both edited to the same text, one signed', () => {
+    let g = commitReviewDraft(fresh(), 'Draft', 'Ana', T0 + 1);
+    let h = clone(g);
+    g = commitReviewDraft(g, 'Final', 'Ana', T0 + 5);
+    g = signOffReview(g, 'Ben', '', T0 + 6);
+    h = commitReviewDraft(h, 'Final', 'Cara', T0 + 7);
+    const hg = merge(h, g, T0 + 8).incident.review;
+    const gh = merge(g, h, T0 + 8).incident.review;
+    expect(hg.reviewedBy).toBe('Ben');
+    expect(gh.reviewedBy).toBe('Ben');
+    expect(hg.reviewedAt).toBe(gh.reviewedAt);
+  });
+});
+
+describe('N4: a withdrawn sign-off stays withdrawn', () => {
+  it('in both directions', () => {
+    let e = commitReviewDraft(fresh(), 'Draft', 'Ana', T0 + 1);
+    e = signOffReview(e, 'Ben', '', T0 + 2);
+    const f = withdrawSignoff(clone(e), 'Ben', T0 + 3);
+    expect(f.entries.at(-1)!.change).toMatchObject({ field: 'review.signoff', new: null });
+    expect(merge(f, e, T0 + 4).incident.review.reviewedBy).toBeUndefined();
+    expect(merge(e, f, T0 + 4).incident.review.reviewedBy).toBeUndefined();
+    const again = signOffReview(clone(f), 'Ben', '', T0 + 5);
+    expect(merge(e, again, T0 + 6).incident.review.reviewedAt).toBe(T0 + 5);
   });
 });

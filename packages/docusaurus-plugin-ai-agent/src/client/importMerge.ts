@@ -313,8 +313,11 @@ export function restoreMasked<T>(imported: T, local: unknown): T {
   return imported;
 }
 
-const laterDecision = (a: TimelineEntry, b: TimelineEntry): boolean =>
-  a.recordedAt !== b.recordedAt ? a.recordedAt > b.recordedAt : a.id > b.id;
+const laterDecision = (a: TimelineEntry, b: TimelineEntry): boolean => {
+  const ta = a.recordedAt ?? a.at ?? 0;
+  const tb = b.recordedAt ?? b.at ?? 0;
+  return ta !== tb ? ta > tb : a.id > b.id;
+};
 
 export function mergeIncident(
   local: Incident | undefined,
@@ -432,7 +435,21 @@ export function mergeIncident(
     const ir = imported.review ?? { draft: '' };
     const winners =
       lr.draft === ir.draft ? [lr, ir] : isEmpty(lr.draft) ? [ir] : isEmpty(ir.draft) ? [lr] : [lr];
-    const signed = winners.filter((r) => r.reviewedAt !== undefined);
+    // A withdrawal on the merged timeline ends every sign-off given before it.
+    let withdrawnAt = -Infinity;
+    for (const e of [...local.entries, ...(imported.entries ?? [])]) {
+      if (e.change?.field !== 'review.signoff' || e.change.new) continue;
+      withdrawnAt = Math.max(withdrawnAt, e.recordedAt ?? e.at ?? 0);
+    }
+    // A sign-off holds for the text it was given on; it is stale only when that side edited the
+    // text after signing (an edit to the same text keeps it). Each side is judged on its own, so
+    // both import directions agree.
+    const signed = winners.filter(
+      (r) =>
+        r.reviewedAt !== undefined &&
+        r.reviewedAt > withdrawnAt &&
+        !(r.lastEditedAt !== undefined && r.reviewedAt < r.lastEditedAt),
+    );
     const pick = signed.reduce<Review | undefined>(
       (a, b) => (!a || b.reviewedAt! < a.reviewedAt! ? b : a),
       undefined,
@@ -440,8 +457,7 @@ export function mergeIncident(
     delete out.review.reviewedAt;
     delete out.review.reviewedBy;
     delete out.review.signoffOverride;
-    const edited = out.review.lastEditedAt;
-    if (pick && !(edited !== undefined && pick.reviewedAt! < edited)) {
+    if (pick) {
       out.review.reviewedAt = pick.reviewedAt;
       if (pick.reviewedBy !== undefined) out.review.reviewedBy = pick.reviewedBy;
       if (pick.signoffOverride) out.review.signoffOverride = pick.signoffOverride;
