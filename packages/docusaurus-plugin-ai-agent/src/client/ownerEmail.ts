@@ -5,9 +5,30 @@
  */
 import { maskSecrets } from './redact.js';
 import type { ChatMessage } from './llm/types.js';
-import { revisionText } from './revision.js';
-import type { DocRevision } from '../shared/types.js';
+import { revisionOf, revisionText } from './revision.js';
+import { sameSitePath } from './urls.js';
+import type { DocPage, DocRevision } from '../shared/types.js';
 import { NOTE_KIND_LABEL, commandLabel, type PageNote } from './annotations.js';
+
+/** The doc that actually holds a step's text (plan E3): its source file, owners and revision. */
+export interface StepTarget {
+  /** Site path of the step page, with the heading anchor when the note had one. */
+  url: string;
+  title: string;
+  /** Source file of the doc holding the step text (the included doc, not a generated copy). */
+  sourcePath?: string;
+  owners?: string[];
+  revision?: DocRevision;
+}
+
+/** How much of a recorded output goes in the email. */
+export interface Excerpt {
+  lines: number;
+  chars: number;
+}
+export const EXCERPT: Excerpt = { lines: 40, chars: 2000 };
+/** Used when the full email would not fit in a mailto: link. */
+export const EXCERPT_SHORT: Excerpt = { lines: 6, chars: 300 };
 
 export interface EmailInput {
   procedureTitle: string;
@@ -19,7 +40,14 @@ export interface EmailInput {
   notes: PageNote[];
   /** "During incident INC-… (vCenter down)" / "While working “Prod Boston”". */
   context: string;
+  /** The reporter: who is sending (incident actor / work log name). */
   sender: string;
+  /** Steps the notes are about, by note page URL (see `resolveStepTarget`). */
+  steps?: Record<string, StepTarget>;
+  /** Output excerpt size; default `EXCERPT`. */
+  excerpt?: Excerpt;
+  /** Said under the excerpts, e.g. "Full output: copied to clipboard". */
+  fullOutputNote?: string;
 }
 
 export interface EmailDraft {
@@ -44,6 +72,22 @@ export function revisionLine(i: Pick<EmailInput, 'revision' | 'notes'>): string 
 
 const where = (n: PageNote) => (n.stepN ? `Step ${n.stepN} (${n.pageTitle})` : n.pageTitle);
 
+/**
+ * A short excerpt of recorded output: secrets are masked first, then it is cut
+ * (so a secret at the cut can't leak half-masked), with a marker when it was.
+ */
+export function outputExcerpt(text: string, max: Excerpt = EXCERPT): string {
+  const masked = maskSecrets(text).replace(/\s+$/, '');
+  const lines = masked.split('\n');
+  let out = lines.slice(0, max.lines).join('\n');
+  let cut = lines.length > max.lines;
+  if (out.length > max.chars) {
+    out = out.slice(0, max.chars);
+    cut = true;
+  }
+  return cut ? `${out}\n… (truncated)` : out;
+}
+
 /** Plain, deterministic draft: each suggestion under the step it is about. */
 export function improvementEmailTemplate(i: EmailInput): EmailDraft {
   const groups = new Map<string, PageNote[]>();
@@ -54,22 +98,116 @@ export function improvementEmailTemplate(i: EmailInput): EmailDraft {
     `${i.context}, we used the procedure “${i.procedureTitle}” and noted ${i.notes.length === 1 ? 'a suggestion' : 'some suggestions'} for it:`,
     '',
   ];
+  let sawOutput = false;
   for (const [w, ns] of groups) {
     lines.push(`${w}:`);
     for (const n of ns) {
+      if (n.kind === 'output') {
+        sawOutput = true;
+        const cmd = n.command ? ` of \`${commandLabel(n.command)}\`` : '';
+        lines.push(`- Output${cmd}:`);
+        for (const l of outputExcerpt(n.text, i.excerpt).split('\n')) lines.push(`    ${l}`);
+        continue;
+      }
       const label = n.kind === 'improvement' ? '' : `[${NOTE_KIND_LABEL[n.kind]}] `;
       lines.push(`- ${label}${n.text.replace(/\s+/g, ' ').trim()}`);
     }
+    const t = ns.map((n) => i.steps?.[n.pageUrl]).find(Boolean);
+    if (t) {
+      if (t.sourcePath) lines.push(`Source file: ${t.sourcePath}`);
+      lines.push(`Step link: ${t.url}`);
+      const r = revisionText(t.revision);
+      if (r) lines.push(`Step revision: ${r}`);
+    }
     lines.push('');
   }
+  if (sawOutput && i.fullOutputNote) lines.push(i.fullOutputNote, '');
   lines.push(`Procedure: ${i.procedureUrl}`);
   const rev = revisionLine(i);
   if (rev) lines.push(rev);
+  lines.push(`Reporter: ${i.sender || '(not set)'}`);
   lines.push('', 'Thanks,', i.sender || '');
   return {
     subject: `Suggested changes to “${i.procedureTitle}”`,
     body: lines.join('\n').trim() + '\n',
   };
+}
+
+const dirOf = (p: string) => p.replace(/[^/\\]*$/, '');
+const baseOf = (p: string) => p.slice(dirOf(p).length);
+
+/**
+ * The doc that holds the text of the step a note was taken on. A step may be a
+ * build-time copy of an included file (same file name, in the procedure's own
+ * folder): then the included original is the source. When the original can't
+ * be told for certain (none or several), the page itself is used.
+ */
+export function resolveStepTarget(
+  note: Pick<PageNote, 'pageUrl' | 'pageTitle' | 'anchor'>,
+  procedure: DocPage | undefined,
+  lookup: (url: string) => DocPage | undefined,
+  all: DocPage[],
+  origin?: string,
+): StepTarget | undefined {
+  const page = lookup(note.pageUrl);
+  if (!page) return undefined;
+  let doc = page;
+  const procSrc = procedure?.sourcePath;
+  if (
+    page.sourcePath &&
+    procSrc &&
+    page !== procedure &&
+    dirOf(page.sourcePath) === dirOf(procSrc)
+  ) {
+    const originals = all.filter(
+      (p) =>
+        p !== page &&
+        p.sourcePath &&
+        baseOf(p.sourcePath) === baseOf(page.sourcePath!) &&
+        dirOf(p.sourcePath) !== dirOf(page.sourcePath!),
+    );
+    if (originals.length === 1) doc = originals[0]!;
+  }
+  const id = note.anchor.headingId;
+  const path = sameSitePath(page.url + (id ? `#${id}` : '')) ?? page.url;
+  return {
+    url: origin ? absoluteUrl(path, origin) : path,
+    title: page.title || note.pageTitle,
+    ...(doc.sourcePath ? { sourcePath: doc.sourcePath } : {}),
+    ...(doc.owners?.length ? { owners: doc.owners } : {}),
+    ...(revisionOf(doc) ? { revision: revisionOf(doc)! } : {}),
+  };
+}
+
+export interface Recipients {
+  /** Valid addresses to put in To. */
+  emails: string[];
+  /** Owners named without an address. */
+  named: string[];
+  /** Said to the user when `emails` is empty; '' otherwise. */
+  notice: string;
+}
+
+/**
+ * Who gets the email: the owners of the docs holding the steps, else the
+ * procedure's. Never silent: with no address a notice says so.
+ */
+export function ownerRecipients(
+  steps: (StepTarget | undefined)[],
+  procedureOwners: string[] | undefined,
+  procedureTitle: string,
+): Recipients {
+  const fromSteps = steps.flatMap((s) => s?.owners ?? []);
+  const owners = emailsOf(fromSteps).length
+    ? fromSteps
+    : [...fromSteps, ...(procedureOwners ?? [])];
+  const uniq = Array.from(new Set(owners));
+  const emails = emailsOf(uniq);
+  const named = uniq.filter((o) => !emails.includes(o));
+  const notice = emails.length
+    ? ''
+    : `No owner address found for “${procedureTitle}”${named.length ? ` (owner: ${named.join(', ')})` : ''}. The message is kept: add an address, or copy it instead.`;
+  return { emails, named, notice };
 }
 
 const EMAIL_RULES = `You draft short, polite emails from IT operations engineers to the owner of a runbook (procedure), suggesting changes based on what happened when it was used.
@@ -86,7 +224,7 @@ export function improvementEmailMessages(i: EmailInput, extra?: string): ChatMes
     .map((n) => {
       const head = `- ${where(n)} [${NOTE_KIND_LABEL[n.kind]}] by ${n.by}`;
       if (n.kind !== 'output') return `${head}: ${n.text}`;
-      const out = n.text.split('\n').slice(0, 20).join('\n').slice(0, 1200);
+      const out = outputExcerpt(n.text, { lines: 20, chars: 1200 });
       return `${head}${n.command ? ` for \`${commandLabel(n.command)}\`` : ''}:\n"""\n${out}\n"""`;
     })
     .join('\n');
@@ -115,6 +253,28 @@ export const emailsOf = (owners: string[] = []) =>
 
 /** Mail apps cut long mailto: links; past this, copy the body instead. */
 export const MAILTO_MAX = 1800;
+
+export type MailtoMode = 'full' | 'short' | 'copy';
+
+/**
+ * How "Open in mail app" behaves. If the draft fits, it all goes in the link.
+ * Otherwise, if a compact draft (shorter output excerpts) fits, that goes in
+ * and the full text is copied on click. Else only the subject goes in and the
+ * full text is copied. `copy` is the text to put on the clipboard (when set).
+ */
+export function mailtoPlan(
+  to: string[],
+  draft: EmailDraft,
+  compact?: EmailDraft,
+): { href: string; mode: MailtoMode; copy?: string } {
+  const full = mailtoHref(to, draft);
+  if (full.length <= MAILTO_MAX) return { href: full, mode: 'full' };
+  if (compact) {
+    const short = mailtoHref(to, compact);
+    if (short.length <= MAILTO_MAX) return { href: short, mode: 'short', copy: draft.body };
+  }
+  return { href: mailtoHref(to, draft, false), mode: 'copy', copy: draft.body };
+}
 
 export function mailtoHref(to: string[], d: EmailDraft, includeBody = true): string {
   // Secrets are masked here, the last step before the mail app (plan A1).

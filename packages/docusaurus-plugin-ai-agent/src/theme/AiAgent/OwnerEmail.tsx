@@ -5,16 +5,20 @@ import { useAiConfig } from '../../client/config.js';
 import { streamChat } from '../../client/llm/chatClient.js';
 import { toApiError, type ApiError } from '../../client/llm/errors.js';
 import { incidents } from '../../client/useIncidents.js';
+import { useDocsData } from '../../client/hooks.js';
+import { findPage } from '../../client/data.js';
 import { useWorklog } from '../../client/useWorklog.js';
 import type { PageNote } from '../../client/annotations.js';
 import {
-  MAILTO_MAX,
+  EXCERPT_SHORT,
   absoluteUrl,
-  emailsOf,
   improvementEmailMessages,
   improvementEmailTemplate,
-  mailtoHref,
+  mailtoPlan,
+  ownerRecipients,
   parseEmailDraft,
+  resolveStepTarget,
+  type StepTarget,
 } from '../../client/ownerEmail.js';
 import type { DocRevision } from '../../shared/types.js';
 import Button, { buttonClass } from './Button.js';
@@ -53,6 +57,7 @@ export default function OwnerEmail({
   owners,
   revision,
   notes,
+  evidence,
   context,
   onClose,
 }: {
@@ -61,27 +66,54 @@ export default function OwnerEmail({
   owners?: string[];
   revision?: DocRevision;
   notes: PageNote[];
+  /** Recorded outputs to quote (the latest per step the notes are about). */
+  evidence?: PageNote[];
   context: string;
   onClose: () => void;
 }) {
   const config = useAiConfig();
   const { apiKey, model, openKeyModal } = useAgent();
   const log = useWorklog();
+  const { data } = useDocsData();
   const sender = incidents.actor();
+  // Rendered in the browser only; during SSR the site-relative URL is fine.
+  const origin = typeof window === 'undefined' ? undefined : window.location.origin;
+  const procedurePage = data ? findPage(data, procedureUrl) : undefined;
+  // Each step's own doc: its source file, owner and revision (plan E3).
+  const steps: Record<string, StepTarget> = {};
+  const quoted = new Map<string, PageNote>();
+  for (const n of evidence ?? []) {
+    if (n.kind === 'output' && notes.some((x) => x.pageUrl === n.pageUrl)) {
+      const prev = quoted.get(n.pageUrl);
+      if (!prev || prev.at <= n.at) quoted.set(n.pageUrl, n);
+    }
+  }
+  const emailNotes = [...notes, ...Array.from(quoted.values())].sort((a, b) => a.at - b.at);
+  if (data) {
+    for (const n of emailNotes) {
+      const t =
+        steps[n.pageUrl] ??
+        resolveStepTarget(n, procedurePage, (u) => findPage(data, u), data.pages, origin);
+      if (t) steps[n.pageUrl] = t;
+    }
+  }
   const input = {
     procedureTitle,
-    // Rendered in the browser only; during SSR the site-relative URL is fine.
-    procedureUrl:
-      typeof window === 'undefined'
-        ? procedureUrl
-        : absoluteUrl(procedureUrl, window.location.origin),
+    procedureUrl: origin ? absoluteUrl(procedureUrl, origin) : procedureUrl,
     revision,
-    notes,
+    notes: emailNotes,
     context,
     sender,
+    steps,
   };
   const initial = improvementEmailTemplate(input);
-  const [to, setTo] = useState(emailsOf(owners).join(', '));
+  const compact = improvementEmailTemplate({
+    ...input,
+    excerpt: EXCERPT_SHORT,
+    fullOutputNote: 'Full output: copied to your clipboard when you opened this email.',
+  });
+  const who = ownerRecipients(Object.values(steps), owners, procedureTitle);
+  const [to, setTo] = useState(who.emails.join(', '));
   const [subject, setSubject] = useState(initial.subject);
   const [body, setBody] = useState(initial.body);
   const [busy, setBusy] = useState(false);
@@ -91,7 +123,6 @@ export default function OwnerEmail({
   useEffect(() => () => abort.current?.abort(), []);
 
   const canAi = config.aiEnabled && Boolean(config.endpoint);
-  const named = (owners ?? []).filter((o) => !emailsOf([o]).length);
   const recipients = to
     .split(/[,;\s]+/)
     .map((s) => s.trim())
@@ -139,7 +170,8 @@ export default function OwnerEmail({
   };
 
   const draft = { subject, body };
-  const tooLong = mailtoHref(recipients, draft).length > MAILTO_MAX;
+  // Compact only stands in for the generated text, never for the user's edits.
+  const plan = mailtoPlan(recipients, draft, body === initial.body ? compact : undefined);
 
   return (
     <div className={styles.editor} role="group" aria-label={`Email the owner of ${procedureTitle}`}>
@@ -153,10 +185,9 @@ export default function OwnerEmail({
         />
       </label>
       {!to.trim() && (
-        <p className={styles.muted}>
-          {named.length
-            ? `Owner: ${named.join(', ')}. Add their email address.`
-            : 'No owner is set on this procedure (front matter “owner”). Add who should get it.'}
+        <p className={styles.warn} role="status">
+          {who.notice ||
+            `No owner address found for “${procedureTitle}”. The message is kept: add an address, or copy it instead.`}
         </p>
       )}
       <label className={styles.field}>
@@ -194,9 +225,9 @@ export default function OwnerEmail({
           ))}
         <a
           className={buttonClass('primary')}
-          href={mailtoHref(recipients, draft, !tooLong)}
+          href={plan.href}
           onClick={() => {
-            if (tooLong) void copy(body, 'Too long for a mail link: the message is');
+            if (plan.copy) void copy(plan.copy, 'The full message is');
           }}
         >
           Open in mail app
@@ -222,7 +253,13 @@ export default function OwnerEmail({
           Close
         </Button>
       </div>
-      {tooLong && (
+      {plan.mode === 'short' && (
+        <p className={styles.muted}>
+          The message is long for a mail link, so the mail app gets shorter output excerpts and the
+          full message is copied: paste it in if you need all of it.
+        </p>
+      )}
+      {plan.mode === 'copy' && (
         <p className={styles.muted}>
           The message is too long for a mail link: “Open in mail app” fills in the subject and
           copies the message, paste it in.

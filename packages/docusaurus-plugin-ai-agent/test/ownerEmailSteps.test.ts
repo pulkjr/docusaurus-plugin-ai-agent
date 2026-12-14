@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import {
+  EXCERPT_SHORT,
+  MAILTO_MAX,
+  improvementEmailTemplate,
+  mailtoPlan,
+  outputExcerpt,
+  ownerRecipients,
+  resolveStepTarget,
+} from '../src/client/ownerEmail.js';
+import type { PageNote } from '../src/client/annotations.js';
+import type { DocPage } from '../src/shared/types.js';
+
+const page = (url: string, extra: Partial<DocPage> = {}): DocPage => ({
+  id: 1,
+  url,
+  title: url,
+  tags: [],
+  headings: [],
+  boost: 1,
+  ...extra,
+});
+
+const proc = page('/docs/p', {
+  sourcePath: 'docs/runbooks/p.md',
+  owners: ['proc@x.example'],
+  steps: [{ title: 'Check', url: '/docs/p/check' }],
+});
+// A generated copy sits in the procedure's folder; the original lives elsewhere.
+const copy = page('/docs/p/check', {
+  sourcePath: 'docs/runbooks/check.md',
+  owners: ['proc@x.example'],
+});
+const original = page('/docs/shared/check', {
+  sourcePath: 'docs/shared/check.md',
+  owners: ['shared@x.example'],
+  commit: 'a1b2c3d',
+  lastUpdatedAt: '2026-12-01T10:00:00.000Z',
+});
+const direct = page('/docs/p/own', {
+  sourcePath: 'docs/runbooks/own.md',
+  owners: ['own@x.example'],
+  commit: 'ffff000',
+});
+const all = [proc, copy, original, direct];
+const lookup = (u: string) => all.find((p) => p.url === u);
+
+const note = (extra: Partial<PageNote> = {}): PageNote => ({
+  id: 'n',
+  kind: 'improvement',
+  text: 'List the services',
+  pageUrl: '/docs/p/check',
+  pageTitle: 'Check',
+  anchor: { headingId: 'verify' },
+  stepN: 1,
+  at: 1,
+  by: 'Ana',
+  struck: false,
+  edited: false,
+  from: { runId: 'r', noteId: 'n' },
+  ...extra,
+});
+
+describe('step target (E3)', () => {
+  it('an included step names the included doc, its owner and revision', () => {
+    const t = resolveStepTarget(note(), proc, lookup, all, 'https://docs.example.com')!;
+    expect(t.sourcePath).toBe('docs/shared/check.md');
+    expect(t.owners).toEqual(['shared@x.example']);
+    expect(t.revision).toEqual({ commit: 'a1b2c3d', lastUpdatedAt: '2026-12-01T10:00:00.000Z' });
+    // The link is the step page the note was taken on, with its anchor.
+    expect(t.url).toBe('https://docs.example.com/docs/p/check#verify');
+  });
+
+  it('a normal step names its own doc', () => {
+    const t = resolveStepTarget(note({ pageUrl: '/docs/p/own', anchor: {} }), proc, lookup, all)!;
+    expect(t.sourcePath).toBe('docs/runbooks/own.md');
+    expect(t.owners).toEqual(['own@x.example']);
+    expect(t.url).toBe('/docs/p/own');
+  });
+
+  it('keeps the page itself when the original is ambiguous or unknown', () => {
+    const twin = page('/docs/other/check', { sourcePath: 'docs/other/check.md' });
+    const t = resolveStepTarget(note(), proc, lookup, [...all, twin])!;
+    expect(t.sourcePath).toBe('docs/runbooks/check.md');
+    expect(resolveStepTarget(note({ pageUrl: '/nope' }), proc, lookup, all)).toBeUndefined();
+  });
+});
+
+describe('owner email body (E3)', () => {
+  const base = (extra = {}) => ({
+    procedureTitle: 'vCenter down',
+    procedureUrl: 'https://docs.example.com/docs/p',
+    notes: [note()],
+    context: 'During incident INC-1',
+    sender: 'Ana',
+    steps: {
+      '/docs/p/check': resolveStepTarget(note(), proc, lookup, all, 'https://docs.example.com')!,
+    },
+    ...extra,
+  });
+
+  it('names the source file, the step link, the reporter and the revisions', () => {
+    const b = improvementEmailTemplate(base()).body;
+    expect(b).toContain('Source file: docs/shared/check.md');
+    expect(b).not.toContain('docs/runbooks/check.md');
+    expect(b).toContain('Step link: https://docs.example.com/docs/p/check#verify');
+    expect(b).toContain('Step revision: rev a1b2c3d, updated 2026-12-01');
+    expect(b).toContain('Reporter: Ana');
+  });
+
+  it('says when the reporter is not set', () => {
+    expect(improvementEmailTemplate(base({ sender: '' })).body).toContain('Reporter: (not set)');
+  });
+
+  it('quotes an output excerpt, masked before it is cut', () => {
+    const secret = 'Bearer ' + 'abcdefghij'.repeat(10);
+    const text = `${'x'.repeat(1990)} ${secret}`;
+    const ex = outputExcerpt(text);
+    expect(ex).toContain('… (truncated)');
+    // The cut falls inside the secret, yet no piece of it survives.
+    expect(ex).not.toContain('abcdefghij');
+    expect(outputExcerpt('a\nb')).toBe('a\nb');
+    expect(outputExcerpt(Array.from({ length: 50 }, (_, i) => `l${i}`).join('\n'))).toContain(
+      '… (truncated)',
+    );
+    const out = note({
+      kind: 'output',
+      text: 'vpxd: STOPPED',
+      command: 'service-control --status',
+    });
+    const b = improvementEmailTemplate(base({ notes: [note(), out] })).body;
+    expect(b).toContain('- Output of `service-control --status`:\n    vpxd: STOPPED');
+  });
+
+  it('adds the full-output note only when an output is quoted', () => {
+    const out = note({ kind: 'output', text: 'x' });
+    const full = { fullOutputNote: 'Full output: copied to your clipboard.' };
+    expect(improvementEmailTemplate(base(full)).body).not.toContain('Full output');
+    expect(improvementEmailTemplate(base({ ...full, notes: [note(), out] })).body).toContain(
+      'Full output: copied',
+    );
+  });
+});
+
+describe('owner recipients (E3)', () => {
+  const t = (owners?: string[]) => ({ url: '/x', title: 'x', owners });
+  it('uses the step owners, else the procedure owners', () => {
+    expect(ownerRecipients([t(['a@x.example'])], ['p@x.example'], 'P').emails).toEqual([
+      'a@x.example',
+    ]);
+    expect(ownerRecipients([t()], ['p@x.example'], 'P').emails).toEqual(['p@x.example']);
+  });
+
+  it('tells the user when nobody has an address', () => {
+    const r = ownerRecipients([t(['Ops team'])], undefined, 'P');
+    expect(r.emails).toEqual([]);
+    expect(r.notice).toContain('No owner address found for “P” (owner: Ops team)');
+    expect(ownerRecipients([], undefined, 'P').notice).toContain('No owner address found');
+  });
+
+  it('keeps the drafted content when there is no owner', () => {
+    const d = improvementEmailTemplate({
+      procedureTitle: 'P',
+      procedureUrl: '/docs/p',
+      notes: [note()],
+      context: 'c',
+      sender: 'Ana',
+    });
+    const plan = mailtoPlan([], d);
+    expect(plan.href.startsWith('mailto:?subject=')).toBe(true);
+    expect(decodeURIComponent(plan.href)).toContain('List the services');
+  });
+});
+
+describe('mailto length cap (E3)', () => {
+  const big = note({
+    kind: 'output',
+    text: Array.from({ length: 40 }, (_, i) => `line ${i} ${'y'.repeat(40)}`).join('\n'),
+  });
+  const input = {
+    procedureTitle: 'P',
+    procedureUrl: '/docs/p',
+    notes: [note(), big],
+    context: 'c',
+    sender: 'Ana',
+  };
+  const full = improvementEmailTemplate(input);
+  const compact = improvementEmailTemplate({
+    ...input,
+    excerpt: EXCERPT_SHORT,
+    fullOutputNote: 'Full output: copied',
+  });
+
+  it('sends everything when it fits', () => {
+    const small = improvementEmailTemplate({ ...input, notes: [note()] });
+    expect(mailtoPlan(['a@x.example'], small).mode).toBe('full');
+  });
+
+  it('falls back to short excerpts and copies the full text', () => {
+    const p = mailtoPlan(['a@x.example'], full, compact);
+    expect(p.mode).toBe('short');
+    expect(p.href.length).toBeLessThanOrEqual(MAILTO_MAX);
+    expect(p.copy).toBe(full.body);
+    expect(decodeURIComponent(p.href)).toContain('Full output: copied');
+  });
+
+  it('with no usable short form, sends the subject and copies the body', () => {
+    const p = mailtoPlan(['a@x.example'], full);
+    expect(p.mode).toBe('copy');
+    expect(p.href).not.toContain('body=');
+    expect(p.copy).toBe(full.body);
+  });
+});
