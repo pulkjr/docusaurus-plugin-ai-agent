@@ -7,6 +7,7 @@
  * narrative sections, and a person signs them off.
  */
 import { maskSecrets } from './redact.js';
+import { environmentStamp } from './envConfig.js';
 import { revisionText } from './revision.js';
 import type { DocRevision } from '../shared/types.js';
 import {
@@ -588,11 +589,17 @@ function timelineSection(inc: Incident, L: string[]) {
 export const reportFileName = (inc: Incident, ext: 'md' | 'json') => `${inc.ref}-aar.${ext}`;
 
 /** The whole record, for archiving or for a script that files it elsewhere. Additive schema. */
-export function incidentExport(inc: Incident, siteUrl: string, now = Date.now()) {
+export function incidentExport(
+  inc: Incident,
+  siteUrl: string,
+  now = Date.now(),
+  environmentLabel?: string | null,
+) {
   return {
     schema: 'ai-agent.incident/v1' as const,
     exportedAt: new Date(now).toISOString(),
     site: siteUrl,
+    ...environmentStamp(environmentLabel),
     status: statusOf(inc),
     metricsMs: metrics(inc),
     incident: inc,

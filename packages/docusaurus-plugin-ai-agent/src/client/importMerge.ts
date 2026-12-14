@@ -34,6 +34,7 @@ import {
 } from './incident.js';
 import { isRun, type Run } from './worklog.js';
 import { versionOf } from './siteStorage.js';
+import { environmentStamp } from './envConfig.js';
 
 export const INCIDENT_SCHEMA = 'ai-agent.incident/v1';
 export const WORKLOG_SCHEMA = 'ai-agent.worklog/v1';
@@ -56,6 +57,11 @@ export function stable(v: unknown): string {
       .join(',')}}`;
   }
   return JSON.stringify(v) ?? 'undefined';
+}
+
+/** Strings from both lists, existing first, no repeats. */
+function unionStrings(a: string[] = [], b: string[] = []): string[] {
+  return Array.from(new Set([...a, ...b]));
 }
 
 const same = (a: unknown, b: unknown) => stable(a) === stable(b);
@@ -192,6 +198,9 @@ const REVIEW_LABEL: Record<string, string> = {
   reviewedAt: 'Review signed off at',
   reviewedBy: 'Review signed off by',
   noActionsReason: 'Reason for no follow-up actions',
+  draftedBy: 'Review drafted by',
+  lastEditedBy: 'Review last edited by',
+  lastEditedAt: 'Review last edited at',
 };
 const FIELD_LABEL: Record<string, string> = {
   ref: 'Reference',
@@ -201,6 +210,11 @@ const FIELD_LABEL: Record<string, string> = {
   impact: 'Impact',
   workItemId: 'Work item',
   closedAt: 'Closed at',
+  'unconfirmedMilestones.impactStart': 'Unconfirmed impact start',
+  'unconfirmedMilestones.detected': 'Unconfirmed detected time',
+  'itsm.incident': 'ITSM incident',
+  'itsm.problem': 'ITSM problem',
+  'itsm.changeRelated': 'Related to a change',
   closedBy: 'Closed by',
   closure: 'How it was closed',
   milestoneRules: 'Milestone rules',
@@ -259,6 +273,9 @@ const INCIDENT_SPECIAL = [
   'pages',
   'roles',
   'milestones',
+  'unconfirmedMilestones',
+  'previousClosures',
+  'itsm',
   'review',
   'specialist',
   'chatId',
@@ -349,13 +366,49 @@ export function mergeIncident(
     'milestones.',
     (k) => MILESTONE_LABEL[k as Milestone] ?? k,
   );
+  const unconfirmed = mergeRecord(
+    local.unconfirmedMilestones ?? {},
+    imported.unconfirmedMilestones ?? {},
+    conflicts,
+    'unconfirmedMilestones.',
+    (k) => `Unconfirmed ${k}`,
+  );
+  if (Object.keys(unconfirmed).length) out.unconfirmedMilestones = unconfirmed;
+  const closures = joinBy(
+    local.previousClosures ?? [],
+    imported.previousClosures ?? [],
+    (c) => c.id,
+    (l) => l,
+  );
+  if (closures.list.length) out.previousClosures = closures.list;
+  if (local.itsm || imported.itsm) {
+    const itsm = mergeRecord(
+      local.itsm ?? {},
+      imported.itsm ?? {},
+      conflicts,
+      'itsm.',
+      (k) => `ITSM ${k}`,
+      ['change'],
+    );
+    const change = unionStrings(local.itsm?.change, imported.itsm?.change);
+    if (change.length) itsm.change = change;
+    out.itsm = itsm;
+  }
   out.review = mergeRecord(
     local.review,
     imported.review ?? { draft: '' },
     conflicts,
     'review.',
     (k) => REVIEW_LABEL[k] ?? k,
+    ['signoffOverride'],
   );
+  // Two overrides: the earlier one stays (this browser's, when both are at the same time).
+  const overrides = [local.review.signoffOverride, imported.review?.signoffOverride].filter(
+    (o): o is NonNullable<typeof o> => !!o,
+  );
+  if (overrides.length) {
+    out.review.signoffOverride = overrides.reduce((a, b) => (b.at < a.at ? b : a));
+  }
   // The briefing is regenerated freely: the later one wins, no conflict.
   if (imported.specialist && (!local.specialist || imported.specialist.at > local.specialist.at)) {
     out.specialist = imported.specialist;
@@ -375,8 +428,15 @@ export function mergeIncident(
         conflicts,
         `actions.${l.id}.`,
         (k) => `action “${l.text}” (${k})`,
-        ['id', 'done', 'createdAt'],
+        ['id', 'done', 'createdAt', 'removedAt', 'removedBy'],
       );
+      // Removed wins: the earliest removal and who made it. The action stays as a tombstone.
+      const gone = [l, i].filter((a) => a.removedAt !== undefined);
+      if (gone.length) {
+        const first = gone.reduce((a, b) => (b.removedAt! < a.removedAt! ? b : a));
+        m.removedAt = first.removedAt;
+        if (first.removedBy !== undefined) m.removedBy = first.removedBy;
+      }
       return { ...m, done: l.done || i.done };
     },
   );
@@ -474,11 +534,17 @@ export function sanitizeIncidentUrls(inc: Incident): Incident {
 // ---------- Work log ----------
 
 /** Every run, for moving a work log to another browser. Additive schema. */
-export function worklogExport(runs: Run[], siteUrl: string, now = Date.now()) {
+export function worklogExport(
+  runs: Run[],
+  siteUrl: string,
+  now = Date.now(),
+  environmentLabel?: string | null,
+) {
   return {
     schema: WORKLOG_SCHEMA,
     exportedAt: new Date(now).toISOString(),
     site: siteUrl,
+    ...environmentStamp(environmentLabel),
     runs,
   };
 }

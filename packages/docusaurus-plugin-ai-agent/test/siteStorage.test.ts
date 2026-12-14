@@ -183,7 +183,9 @@ describe('record versions', () => {
     // Each kind's oldest (v0) and a future version; incidents also their v1 (before strike history) and v2 (before cited pages and note revisions), runs their v1 (before note revisions).
     const files = [
       `${kind}.v0.json`,
-      ...(kind === 'incident' ? ['incident.v1.json', 'incident.v2.json'] : []),
+      ...(kind === 'incident'
+        ? ['incident.v1.json', 'incident.v2.json', 'incident.v3.json', 'incident.v3-extended.json']
+        : []),
       ...(kind === 'run' ? ['run.v1.json'] : []),
       `${kind}.v99.json`,
     ];
@@ -234,6 +236,46 @@ describe('record versions', () => {
     };
     expect(quarantine(ls, 'ai-agent:run:x', 'not JSON')).toBe(false);
     expect(ls.getItem('ai-agent:run:x')).toBe('garbage');
+  });
+});
+
+describe('incident v3 fixtures, plain and with the plan D fields (S0)', () => {
+  const load = (file: string) => {
+    const raw = fixture(file);
+    const stored = JSON.parse(raw) as Incident;
+    const ls = new MemStorage();
+    const s = createIncidentStorage(ls);
+    ls.setItem(INCIDENT_PREFIX + stored.id, raw);
+    return { stored, ls, s };
+  };
+
+  it('a v3 record is saved with every field intact', () => {
+    const { stored, ls, s } = load('incident.v3.json');
+    expect(stored.v).toBe(3);
+    const inc = s.load(stored.id)!;
+    expect(inc).toEqual(stored);
+    s.save(inc);
+    const saved = JSON.parse(ls.getItem(INCIDENT_PREFIX + stored.id)!) as Incident;
+    expect(saved.v).toBe(INCIDENT_VERSION);
+    const { v: _a, ...before } = stored;
+    const { v: _b, ...after } = saved;
+    expect(after).toEqual(before);
+    expect(saved.entries.some((e) => e.citedUrls && e.indexVersion)).toBe(true);
+    expect(saved.pages?.[0]?.revision).toBeDefined();
+  });
+
+  it('a v3 record with every plan D field set survives a load and a save', () => {
+    const { stored, ls, s } = load('incident.v3-extended.json');
+    expect(stored.v).toBe(3);
+    expect(stored.itsm?.change).toHaveLength(2);
+    expect(stored.previousClosures).toHaveLength(1);
+    expect(stored.unconfirmedMilestones).toBeDefined();
+    expect(stored.review.signoffOverride).toBeDefined();
+    expect(stored.actions.some((a) => a.removedAt)).toBe(true);
+    expect(stored.entries.some((e) => e.change)).toBe(true);
+    expect(stored.entries.every((e) => typeof e.utcOffsetMinutes === 'number')).toBe(true);
+    s.save(s.load(stored.id)!);
+    expect(JSON.parse(ls.getItem(INCIDENT_PREFIX + stored.id)!)).toEqual(stored);
   });
 });
 

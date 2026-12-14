@@ -6,6 +6,7 @@
  * hours to Completed Work and closes finished items. Shape is versioned by
  * `schema`; add fields, don't rename them.
  */
+import { environmentStamp } from './envConfig.js';
 import {
   doneCount,
   isComplete,
@@ -81,6 +82,7 @@ export interface AdoDayExport {
   timeZone: string;
   generatedAt: string;
   site: string;
+  environment?: { label: string };
   workItems: AdoWorkItem[];
   /** Runs with steps this day but no work item: set one on the work log page and export again. */
   unassigned: AdoRun[];
@@ -92,6 +94,8 @@ export interface DayExportOptions {
   /** Every run in the log, to decide whether a work item is finished. */
   allRuns: Run[];
   now?: number;
+  /** The environment's label (runtime env file), stamped on the export. */
+  environmentLabel?: string | null;
   /** Put recorded command output in the export (off by default: size, and secrets). */
   includeOutput?: boolean;
 }
@@ -323,6 +327,7 @@ export function dayExport(day: Day, opts: DayExportOptions): AdoDayExport {
     timeZone: tz,
     generatedAt: localIso(now),
     site: opts.siteUrl,
+    ...environmentStamp(opts.environmentLabel),
     workItems,
     unassigned,
   };

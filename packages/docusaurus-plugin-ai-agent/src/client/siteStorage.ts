@@ -18,6 +18,8 @@
  * deleted.
  */
 
+import { environmentStamp } from './envConfig.js';
+
 const ROOT = 'ai-agent';
 const PLAIN = `${ROOT}:`;
 /** Which site took over the keys from before scoping. Outside every site's key space. */
@@ -294,6 +296,7 @@ export interface SiteBackup {
   schema: typeof BACKUP_SCHEMA;
   exportedAt: string;
   site: string;
+  environment?: { label: string };
   /** Plain key (`ai-agent:…`) → stored value, parsed when it is JSON. */
   local: Record<string, unknown>;
   session: Record<string, unknown>;
@@ -323,11 +326,13 @@ export function siteBackup(
   siteUrl: string,
   baseUrl = siteBaseUrl,
   now = Date.now(),
+  environmentLabel?: string | null,
 ): SiteBackup {
   return {
     schema: BACKUP_SCHEMA,
     exportedAt: new Date(now).toISOString(),
     site: siteUrl,
+    ...environmentStamp(environmentLabel),
     local: dump(local, baseUrl),
     session: dump(session, baseUrl),
   };

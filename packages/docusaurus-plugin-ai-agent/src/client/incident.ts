@@ -21,10 +21,11 @@ import { isHttpUrl } from './urls.js';
 import { revisionOf } from './revision.js';
 import type { DocRevision } from '../shared/types.js';
 import type { MilestoneRule } from './milestoneRules.js';
-import { readRecord, stamp, type Versioned } from './siteStorage.js';
+import { readRecord, stamp, versionOf, type Versioned } from './siteStorage.js';
 
 /** Stored schema version of an incident. Bump it, and add a fixture, when a field is added. */
 /** 2: entries gain `strikes` (strike/restore history, plan A8). 3: agent entries gain `citedUrls`/`indexVersion`; pages and notes gain `revision` (plan E1). */
+/** Plan D (S0) adds optional fields marked (v4) below but keeps the version at 3: S2 bumps it to 4 in the same commit that wires `migrateIncidentV4` into every load path. */
 export const INCIDENT_VERSION = 3;
 
 export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
@@ -86,6 +87,46 @@ export interface TimelineEntry {
   milestone?: MilestoneMark;
   /** A note or command output pinned to a place in a procedure page (see annotations.ts). */
   annotation?: EntryAnnotation;
+  /** Audit trail (v4): the field this entry records a change to, with old and new values. */
+  change?: EntryChange;
+  /** Minutes east of UTC where the entry was written (v4). */
+  utcOffsetMinutes?: number;
+}
+
+/** Fields an audit entry may record a change to (v4). */
+export type ChangeField =
+  | 'services'
+  | 'impact'
+  | 'workItemId'
+  | 'severity'
+  | 'roles.ic'
+  | 'action.removed'
+  | 'reopen'
+  | 'review.draft'
+  | 'review.signoff'
+  | `itsm.${string}`
+  | 'handover';
+
+export interface EntryChange {
+  field: ChangeField;
+  old?: string | number | null;
+  new?: string | number | null;
+  reason?: string;
+}
+
+/** Longest old or new value kept on a change entry. */
+export const MAX_CHANGE_VALUE = 2000;
+
+/** The change with `old` and `new` clipped to MAX_CHANGE_VALUE characters. */
+export function clipChange(c: EntryChange): EntryChange {
+  const cut = (v: string | number | null | undefined) =>
+    typeof v === 'string' && v.length > MAX_CHANGE_VALUE
+      ? v.slice(0, MAX_CHANGE_VALUE - 1) + '…'
+      : v;
+  const out: EntryChange = { ...c };
+  if ('old' in c) out.old = cut(c.old);
+  if ('new' in c) out.new = cut(c.new);
+  return out;
 }
 
 /** Where in a docs page a timeline entry was written (inline procedure notes). */
@@ -157,6 +198,9 @@ export interface ActionItem {
   /** Page it is about, e.g. the procedure to update. */
   link?: { url: string; title: string };
   createdAt: number;
+  /** Removed (v4): a tombstone, so a merge cannot bring it back. Hidden from the UI once the UI reads it. */
+  removedAt?: number;
+  removedBy?: string;
 }
 
 export interface Review {
@@ -169,6 +213,12 @@ export interface Review {
   reviewedBy?: string;
   /** Why the incident needs no follow-up actions (instead of adding some). */
   noActionsReason?: string;
+  /** Who wrote the draft and who last edited it (v4), for the sign-off check. */
+  draftedBy?: string;
+  lastEditedBy?: string;
+  lastEditedAt?: number;
+  /** The signer is the drafter or last editor: why that is fine (v4). */
+  signoffOverride?: { reason: string; by: string; at: number };
 }
 
 export type EscalationKind = 'vendor' | 'tier' | 'team' | 'management' | 'other';
@@ -222,6 +272,8 @@ export interface Incident extends Versioned {
   impact: string;
   roles: Partial<Record<Role, string>>;
   milestones: Partial<Record<Milestone, number>>;
+  /** Times nobody confirmed (v4): the old defaults, kept but not counted. */
+  unconfirmedMilestones?: { impactStart?: number; detected?: number };
   entries: TimelineEntry[];
   actions: ActionItem[];
   /** Missing in records from before escalations existed; use escalationsOf(). */
@@ -247,6 +299,26 @@ export interface Incident extends Versioned {
   closedBy?: string;
   /** How it was closed (missing in older records; use closureOf()). */
   closure?: Closure;
+  /** Closures replaced by a reopen, oldest first (v4). */
+  previousClosures?: PreviousClosure[];
+  /** Cross-references to the ITSM tool (v4). */
+  itsm?: Itsm;
+}
+
+export interface Itsm {
+  incident?: string;
+  change?: string[];
+  problem?: string;
+  changeRelated?: 'yes' | 'no' | 'unknown';
+}
+
+/** A closure kept when the incident was reopened (v4). */
+export interface PreviousClosure extends Closure {
+  id: string;
+  closedAt: number;
+  closedBy: string;
+  reopenedAt: number;
+  reopenedBy: string;
 }
 
 /**
@@ -766,6 +838,39 @@ export function strikeEntry(
       };
     }),
   };
+}
+
+/**
+ * Migrate a record from before v4 (plan D1): `impactStart` and `detected` count
+ * as confirmed only when an unstruck `setMilestone` system entry exists for them.
+ * Otherwise the value moves to `unconfirmedMilestones`. A value of 0 counts as
+ * unset. Nothing is deleted; `declared` stays. Pure; v4 records come back as is.
+ */
+export function migrateIncidentV4(inc: Incident): Incident {
+  if (versionOf(inc) >= 4) return inc;
+  const confirmed = (m: 'impactStart' | 'detected') => {
+    const label = MILESTONE_LABEL[m];
+    return inc.entries.some(
+      (e) =>
+        e.source === 'system' &&
+        !e.struck &&
+        (e.text.startsWith(`${label} at `) || e.text.startsWith(`${label} time changed from `)),
+    );
+  };
+  const milestones = { ...inc.milestones };
+  const unconfirmed = { ...inc.unconfirmedMilestones };
+  for (const m of ['impactStart', 'detected'] as const) {
+    const t = milestones[m];
+    if (t === undefined) continue;
+    if (!t) delete milestones[m];
+    else if (!confirmed(m)) {
+      unconfirmed[m] = t;
+      delete milestones[m];
+    }
+  }
+  const out: Incident = { ...inc, milestones };
+  if (Object.keys(unconfirmed).length) out.unconfirmedMilestones = unconfirmed;
+  return out;
 }
 
 export function setMilestone(

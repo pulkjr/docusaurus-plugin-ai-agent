@@ -247,6 +247,7 @@ function DaySection({
 }) {
   const [copied, setCopied] = useState(false);
   const siteUrl = useBaseUrl('/', { absolute: true });
+  const { environment } = useAiConfig();
   const date = localDate(day.start);
   const [exportedAt, setExported] = useState<number | undefined>();
   const [withOutput, setWithOutput] = useState(false);
@@ -263,6 +264,7 @@ function DaySection({
       siteUrl: new URL(siteUrl, window.location.origin).href,
       allRuns: log.runs,
       now: at,
+      environmentLabel: environment?.label,
       includeOutput: withOutput,
     });
     downloadJson(exportFileName(date), data);
@@ -353,7 +355,7 @@ function importWorklog(text: string, log: WorklogApi): ImportOutcome {
 
 /** What you worked on, by day, with the time each procedure step was ticked. */
 export default function AiAgentWorklogPage() {
-  const { worklog } = useAiConfig();
+  const { worklog, environment } = useAiConfig();
   const log = useWorklog();
   const siteUrl = useBaseUrl('/', { absolute: true });
   const history = useHistory();
@@ -388,7 +390,12 @@ export default function AiAgentWorklogPage() {
               onClick={() =>
                 downloadJson(
                   `worklog-${localDate(Date.now())}.json`,
-                  worklogExport(log.runs, new URL(siteUrl, window.location.origin).href),
+                  worklogExport(
+                    log.runs,
+                    new URL(siteUrl, window.location.origin).href,
+                    Date.now(),
+                    environment?.label,
+                  ),
                 )
               }
             >

@@ -23,6 +23,16 @@ export interface AiConfig extends ClientConfig {
   cmdb?: { items: EnvCmdbItem[]; url?: string };
 }
 
+/**
+ * The `environment` stamp added to every export (additive, no schema change):
+ * `{ environment: { label } }`, or nothing when the label is unknown. The label
+ * comes from the runtime environment file, never the build.
+ */
+export function environmentStamp(label?: string | null): { environment?: { label: string } } {
+  const l = label?.trim();
+  return l ? { environment: { label: l } } : {};
+}
+
 /** Applies an environment file state to the build-time config. Pure, for tests. */
 export function applyEnv(base: ClientConfig, env: EnvState): AiConfig {
   const off = (reason?: string, errors?: string[]): AiConfig => ({

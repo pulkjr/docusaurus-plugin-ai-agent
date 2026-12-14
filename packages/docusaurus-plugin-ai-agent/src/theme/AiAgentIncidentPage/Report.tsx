@@ -457,6 +457,7 @@ export default function IncidentReport({
   onGoTo: (where: CheckWhere) => void;
 }) {
   const siteUrl = useBaseUrl('/', { absolute: true });
+  const { environment } = useAiConfig();
   const [copied, setCopied] = useState(false);
   const md = () => reportMarkdown(inc, Date.now(), all);
 
@@ -497,7 +498,12 @@ export default function IncidentReport({
           onClick={() => {
             downloadJson(
               reportFileName(inc, 'json'),
-              incidentExport(inc, new URL(siteUrl, window.location.origin).href),
+              incidentExport(
+                inc,
+                new URL(siteUrl, window.location.origin).href,
+                Date.now(),
+                environment?.label,
+              ),
             );
             markIncidentExported(inc.id);
           }}

@@ -17,7 +17,7 @@ import styles from './exportReminder.module.css';
  * for a downloaded copy (plan A4): the record exists only in this browser.
  */
 export default function ExportReminder({ inc }: { inc?: Incident }) {
-  const { incident } = useAiConfig();
+  const { incident, environment } = useAiConfig();
   const siteUrl = useBaseUrl('/', { absolute: true });
   const every = incident.exportReminderMinutes;
   const [due, setDue] = useState(false);
@@ -39,7 +39,12 @@ export default function ExportReminder({ inc }: { inc?: Incident }) {
   const download = () => {
     downloadJson(
       reportFileName(inc, 'json'),
-      incidentExport(inc, new URL(siteUrl, window.location.origin).href),
+      incidentExport(
+        inc,
+        new URL(siteUrl, window.location.origin).href,
+        Date.now(),
+        environment?.label,
+      ),
     );
     markIncidentExported(inc.id);
     setTick((n) => n + 1);

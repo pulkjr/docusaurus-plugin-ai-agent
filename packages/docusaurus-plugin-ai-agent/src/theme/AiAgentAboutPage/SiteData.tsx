@@ -28,7 +28,7 @@ function countKeys(): number {
  * theirs. Clearing asks to confirm inline, and says so when an incident is open.
  */
 export default function SiteData() {
-  const { aboutRoute } = useAiConfig();
+  const { aboutRoute, environment } = useAiConfig();
   const { list } = useIncidents();
   const siteUrl = useBaseUrl('/', { absolute: true });
   const [count, setCount] = useState<number | null>(null);
@@ -53,6 +53,8 @@ export default function SiteData() {
         rawStorage('session'),
         new URL(siteUrl, window.location.origin).href,
         getSiteBaseUrl(),
+        Date.now(),
+        environment?.label,
       ),
     );
     setBackedUp(true);
