@@ -323,6 +323,15 @@ The work is split into workstreams that can run in parallel. The data-safety wor
 - **D6:** the bundle is the incident export plus `handover: {id, from, at, summary: {openEscalations, overdueMilestones, roles}}`, and it imports through A5 unchanged. The outgoing IC logs "Handed over by X". The incoming IC clicks Accept, which runs `setRole('ic')` and writes a `handover` change entry whose id is a hash of `handover.id` and the incoming name, so it is idempotent.
 - **Slices, in order:** S0 the schema; S1 D3+D7 (both in `incidentReport.ts`); S2 D1+D2; S3 D4+D5 (S2 and S3 both edit `closeChecklist`); S4 D6 with an e2e test across two browser contexts.
 
+**D1 and D2 status (2026-12-14): done (`3353d90`, slice S2).** `INCIDENT_VERSION` is 4, bumped in the same commit that wires `migrateIncidentV4` into the store's `read` (load, reload, update, import record), `parseIncidentExport` and both sides of `mergeIncident`. There is no backup-restore code yet; **any restore built later must call `migrateIncidentV4`**. The migration's confirmation rule matches `setMilestone`'s text, and a test pins the prefixes. `metrics()` returns `unconfirmed`; `meanMetrics()` leaves those incidents out and counts them ("n unconfirmed"). The AAR, Report tab, trends, Detail clock, IncidentClock and list row show "unconfirmed" (with the legacy value where there is one). A "Confirm HH:MMZ" button confirms a legacy value. `closeChecklist` has a `times` check for complete and external closures. The export keeps `metricsMs` numeric and adds `metricsUnconfirmed` (additive).
+D2: completions use `recordedAt`; backdated completions say "(backdated)". `needsSentText(rule)` applies to comms rules: Mark done asks for the sent text, the navbar's quick Mark done is hidden for comms, and `/done <rule> <text>` takes the text.
+**Architect rulings:**
+
+- Textless comms done marks from before v4 are flagged `legacyNoText` by the migration and still count, shown as "marked done before sent text was required", so history isn't rewritten.
+- A human comms entry counts as its own sent text unless it has no `detail` and **every** sentence matches `PROMISE`, so "…Will post another update at 14:00." still counts.
+
+Counts: 789 unit, 131 e2e, 96 a11y.
+
 **D3 and D7 status (2026-12-14): done (`96d0324`, slice S1).** Field changes are logged at commit points (blur, select, Remove, Reopen) as system entries with the actor and `change` (`roles.${string}` added to `ChangeField`). `setFields` logs only when given an actor; title and `chatId` are not logged. The severity entry text is unchanged, so `severityChanges` still works. `liveActions()` skips tombstones in the close checklist, the AI prompt, the report, the AAR, the suggested-actions filter and import counts. Exports keep tombstones. The previous-closure id is deterministic (`closure-<closedAt>-<hash>`). Change entries can't be struck (`canStrike`). The AAR adds "Removed actions", "Previous closures" and "Appendix: struck entries". Report times are `HH:MM:SSZ` with "† recorded …" on rows backfilled more than 5 minutes. The report is all UTC, so `utcOffsetMinutes` is stored but not shown. Also: the abandoned-closure report is now masked, and the 0.55-opacity entry buttons (a contrast failure) are gone. Counts: 767 unit, 128 e2e, 92 a11y.
 
 ### E. Writer feedback loop (minimum)
@@ -494,6 +503,7 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 | D S0          | `3c0d39c`            | The optional D fields, `migrateIncidentV4` (not wired), merge rules, export `environment.label`; `INCIDENT_VERSION` stays 3 until S2. See "D architecture".                |
 | F1–F5         | `9334d24`            | Go-live docs: threat model, operations, deployment, consuming, authoring kit; stale README/SECURITY statements fixed. See "F status".                                      |
 | D S1 (D3, D7) | `96d0324`            | Audit log with actors, action tombstones, kept closures, AAR appendices, report times to the second. See "D3 and D7 status".                                               |
+| D S2 (D1, D2) | `3353d90`            | v4 with the load migration, unconfirmed times, the `times` close check, recordedAt compliance, backdated flags, sent text for comms. See "D1 and D2 status".               |
 
 **Next, in order:**
 
