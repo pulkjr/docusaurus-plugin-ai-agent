@@ -338,6 +338,17 @@ Counts: 789 unit, 131 e2e, 96 a11y.
 
 **D3 and D7 status (2026-12-14): done (`96d0324`, slice S1).** Field changes are logged at commit points (blur, select, Remove, Reopen) as system entries with the actor and `change` (`roles.${string}` added to `ChangeField`). `setFields` logs only when given an actor; title and `chatId` are not logged. The severity entry text is unchanged, so `severityChanges` still works. `liveActions()` skips tombstones in the close checklist, the AI prompt, the report, the AAR, the suggested-actions filter and import counts. Exports keep tombstones. The previous-closure id is deterministic (`closure-<closedAt>-<hash>`). Change entries can't be struck (`canStrike`). The AAR adds "Removed actions", "Previous closures" and "Appendix: struck entries". Report times are `HH:MM:SSZ` with "† recorded …" on rows backfilled more than 5 minutes. The report is all UTC, so `utcOffsetMinutes` is stored but not shown. Also: the abandoned-closure report is now masked, and the 0.55-opacity entry buttons (a contrast failure) are gone. Counts: 767 unit, 128 e2e, 92 a11y.
 
+**Workstream D QA (2026-12-14): done.** An Opus review of `fcc8bf2..aa88276` (S1–S4 and the F docs) found 4 major issues, 4 minor issues and nits. They were fixed in `6dffc46`; two re-checks led to `21f76d3` and `802204a`. The F docs had no factual errors.
+
+- **IC on merge:** the latest `roles.ic` or handover-acceptance entry by `recordedAt` (falling back to `at`, with the id as tie-break) decides, so a stale handover bundle can't undo a handback.
+- **Sign-off on merge:** the sign-off and its override move as one unit with the winning draft. Each side's sign-off is dropped only if that side edited after signing, so the result doesn't depend on import direction. The latest withdrawal in either timeline removes any sign-off made at or before it. Architect-level choice by QA: the earlier sign-off still wins when both sides signed.
+- **Escalations:** they record `recordedAt` (optional, additive, no version bump), and backdated ones are flagged.
+- **Comms sent-text rule:** this is a heuristic. A clause counts as sent when it has a past-tense send verb and none of not/no/yet/will/to be/going to/soon/shortly/n't in the three words before it. Clauses split at `.!?;:()`, newlines, commas, " - " and " and ". Future-passive notes ("will be updated") are promises. The cases are pinned in `test/d7qa.test.ts`. **Pilot feedback should check for false results.**
+- **Other fixes:** mask before clipping in `brief()` and the AAR change sentences; struck textless done marks are also flagged `legacyNoText`; handover names use the 80-character role clip; import counts skip removed actions.
+- **Accepted as is:** an imported v4 entry can carry `legacyNoText` (anyone who can write an import file can forge more than this).
+- **Known flake:** `e2e/outage.spec.ts` "slow (20 s)" failed once under load and passed 50 out of 50 when run alone.
+- Counts: 858 unit, 134 e2e, 102 a11y.
+
 ### E. Writer feedback loop (minimum)
 
 | ID    | Work                                                                                                                                                                                                                                                                                                                                                                                                                             | Acceptance criteria                                                                                           | Effort |
@@ -477,43 +488,44 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 
 **Done** (all pushed to `main`; CI, Security, CodeQL and Scorecard are green on each):
 
-| Item          | Commit               | Notes                                                                                                                                                                      |
-| ------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Phase 0       | `4a39505`            | See "Phase 0 status" above.                                                                                                                                                |
-| Node 26 floor | `f6a9bc5`            | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                                   |
-| A3            | `ac9c50f`            | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status".                   |
-| A5            | `c91cbdb`            | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                                    |
-| B1/B2         | `9c10659`            | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".                               |
-| A1            | `d7efbeb`            | `src/client/redact.ts`, `src/client/outbound.ts`; every outbound path masked; `SecretWarning`. See "A1 status".                                                            |
-| A2            | `a9c7e47`            | Clear all AI data and backup on `/about`, key re-check on load/focus. See "A2 status".                                                                                     |
-| A8            | `5676c26`            | Strike/restore history on timeline entries (`INCIDENT_VERSION` 2); merges carry it. See "A8 status".                                                                       |
-| A6            | `99c645c`            | `src/client/urls.ts`, `SafeLink`; model, stored and imported links made safe. See "A6 status".                                                                             |
-| A4            | `492af37`            | `src/client/durability.ts`: persist() on first record; SEV1/2 export reminder (`incident.exportReminderMinutes`). See "A4 status".                                         |
-| A7            | `cf8764c`            | `scripts/csp.mjs`, `serve-build --csp`; every e2e runs under the CSP; `e2e/csp.spec.ts`. See "A7 status".                                                                  |
-| B6            | `bdf7aff`            | `scripts/smoke.sh` and `scripts/smoke.ps1`, run in CI against the preview server; `docs/operations.md`. See "B6 status".                                                   |
-| B3            | `00bda20`            | `/about` Diagnostics (SHA, build time, index version, last error, masked Copy diagnostics); `redact.ts` scrubs the literal key on every outbound path. See "B3 status".    |
-| B7            | `8d6da90`            | `IndexLoadError` (index failures never blame the LLM/CORS); a distinct banner headline per error kind. See "B7 status".                                                    |
-| B4            | `ee83156`            | `llm/resilience.ts`: timeouts, one retry, Retry-After; slow state and Cancel; one-deep question queue; new mock modes. See "B4 status".                                    |
-| B5            | `9d9d457`            | `client/freshness.ts`, `DocsUpdatedNotice`; pointer re-read on a hashed-file 404; deploy-side retention documented. See "B5 status".                                       |
-| B QA          | `00dfb25`, `c5878c2` | Workstream B review: masking order, queued `/next`, focus and announcements, smoke-script hardening. See "Workstream B QA".                                                |
-| C1/C3         | `f7e92ce`            | Top doc matches on failure or slow runs; key modal on first AI use (`onboarding` default is now `on-demand`). See "C1/C3 status".                                          |
-| C4/C5         | `c1c3fce`            | `helpCatalog.ts`, `/help`, `?` `HelpDialog`, on-call quick-start doc; one note-controls toggle per page. See "C4/C5 status".                                               |
-| C2            | `750fcc6`            | `MobileMenuItems.tsx`; the SEV pill stays in the collapsed bar; full-width sheets; overflow fixes; `e2e/narrow.spec.ts`. See "C2 status".                                  |
-| C QA          | `fa9f530`, `233e7b2` | Workstream C review: theme-common is a required peer, axe at three widths, guarded hits, alert split, dialog Esc. See "Workstream C QA".                                   |
-| E1/E4, G1/G4  | `eda37c9`            | Doc revision and ownership in the index (`INCIDENT_VERSION` 3, `RUN_VERSION` 2); services file loader, schema and icons. See "E1/E4 status" and "G1/G4 status".            |
-| G2/G3         | `501837d`            | `EnvToolsMenu.tsx`, `/services` page, `client/servicesFilter.ts`. See "G2/G3 status".                                                                                      |
-| E2/E3         | `d76f41c`, `8eff23d` | Owner email per step with an exact `copyOf` source and masked excerpts; Report a problem and "This answer was wrong" (`feedback` option). See "E2 status" and "E3 status". |
-| E+G QA        | `3e45254`, `a385631` | Workstream E and G review: mask before clipping, shallow-clone commits, token-based secret params, owner email fallbacks. See "Workstreams E and G QA".                    |
-| D S0          | `3c0d39c`            | The optional D fields, `migrateIncidentV4` (not wired), merge rules, export `environment.label`; `INCIDENT_VERSION` stays 3 until S2. See "D architecture".                |
-| F1–F5         | `9334d24`            | Go-live docs: threat model, operations, deployment, consuming, authoring kit; stale README/SECURITY statements fixed. See "F status".                                      |
-| D S1 (D3, D7) | `96d0324`            | Audit log with actors, action tombstones, kept closures, AAR appendices, report times to the second. See "D3 and D7 status".                                               |
-| D S2 (D1, D2) | `3353d90`            | v4 with the load migration, unconfirmed times, the `times` close check, recordedAt compliance, backdated flags, sent text for comms. See "D1 and D2 status".               |
-| D S3 (D4, D5) | `2181dd8`            | Separate sign-off with a logged override reason; ITSM refs with a complete-close check. See "D4 and D5 status".                                                            |
-| D S4 (D6)     | `aa88276`            | Handover bundle: summary, Accept with an idempotent entry, acceptance decides `roles.ic` on merge. See "D6 status".                                                        |
+| Item          | Commit                          | Notes                                                                                                                                                                      |
+| ------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 0       | `4a39505`                       | See "Phase 0 status" above.                                                                                                                                                |
+| Node 26 floor | `f6a9bc5`                       | Owner decision: `engines >=26`, `.nvmrc` 26, CI unit tests on Node 26 only, and the publish job pins 26. Don't lower it.                                                   |
+| A3            | `ac9c50f`                       | `src/client/siteStorage.ts`. Keys are stored as `ai-agent@<baseUrl>:…` (e2e seeds must use `ai-agent@/:…`). Incidents are never purged. See "A3 status".                   |
+| A5            | `c91cbdb`                       | `src/client/importMerge.ts`, `theme/AiAgent/ImportFile.tsx`, and the new `ai-agent.worklog/v1` export. See "A5 status".                                                    |
+| B1/B2         | `9c10659`                       | Environment file `_env/ai-agent.env.json`, dev-only AI options, `/about`, `validate-env` CLI, `scripts/serve-build.mjs`. See "B1/B2 status".                               |
+| A1            | `d7efbeb`                       | `src/client/redact.ts`, `src/client/outbound.ts`; every outbound path masked; `SecretWarning`. See "A1 status".                                                            |
+| A2            | `a9c7e47`                       | Clear all AI data and backup on `/about`, key re-check on load/focus. See "A2 status".                                                                                     |
+| A8            | `5676c26`                       | Strike/restore history on timeline entries (`INCIDENT_VERSION` 2); merges carry it. See "A8 status".                                                                       |
+| A6            | `99c645c`                       | `src/client/urls.ts`, `SafeLink`; model, stored and imported links made safe. See "A6 status".                                                                             |
+| A4            | `492af37`                       | `src/client/durability.ts`: persist() on first record; SEV1/2 export reminder (`incident.exportReminderMinutes`). See "A4 status".                                         |
+| A7            | `cf8764c`                       | `scripts/csp.mjs`, `serve-build --csp`; every e2e runs under the CSP; `e2e/csp.spec.ts`. See "A7 status".                                                                  |
+| B6            | `bdf7aff`                       | `scripts/smoke.sh` and `scripts/smoke.ps1`, run in CI against the preview server; `docs/operations.md`. See "B6 status".                                                   |
+| B3            | `00bda20`                       | `/about` Diagnostics (SHA, build time, index version, last error, masked Copy diagnostics); `redact.ts` scrubs the literal key on every outbound path. See "B3 status".    |
+| B7            | `8d6da90`                       | `IndexLoadError` (index failures never blame the LLM/CORS); a distinct banner headline per error kind. See "B7 status".                                                    |
+| B4            | `ee83156`                       | `llm/resilience.ts`: timeouts, one retry, Retry-After; slow state and Cancel; one-deep question queue; new mock modes. See "B4 status".                                    |
+| B5            | `9d9d457`                       | `client/freshness.ts`, `DocsUpdatedNotice`; pointer re-read on a hashed-file 404; deploy-side retention documented. See "B5 status".                                       |
+| B QA          | `00dfb25`, `c5878c2`            | Workstream B review: masking order, queued `/next`, focus and announcements, smoke-script hardening. See "Workstream B QA".                                                |
+| C1/C3         | `f7e92ce`                       | Top doc matches on failure or slow runs; key modal on first AI use (`onboarding` default is now `on-demand`). See "C1/C3 status".                                          |
+| C4/C5         | `c1c3fce`                       | `helpCatalog.ts`, `/help`, `?` `HelpDialog`, on-call quick-start doc; one note-controls toggle per page. See "C4/C5 status".                                               |
+| C2            | `750fcc6`                       | `MobileMenuItems.tsx`; the SEV pill stays in the collapsed bar; full-width sheets; overflow fixes; `e2e/narrow.spec.ts`. See "C2 status".                                  |
+| C QA          | `fa9f530`, `233e7b2`            | Workstream C review: theme-common is a required peer, axe at three widths, guarded hits, alert split, dialog Esc. See "Workstream C QA".                                   |
+| E1/E4, G1/G4  | `eda37c9`                       | Doc revision and ownership in the index (`INCIDENT_VERSION` 3, `RUN_VERSION` 2); services file loader, schema and icons. See "E1/E4 status" and "G1/G4 status".            |
+| G2/G3         | `501837d`                       | `EnvToolsMenu.tsx`, `/services` page, `client/servicesFilter.ts`. See "G2/G3 status".                                                                                      |
+| E2/E3         | `d76f41c`, `8eff23d`            | Owner email per step with an exact `copyOf` source and masked excerpts; Report a problem and "This answer was wrong" (`feedback` option). See "E2 status" and "E3 status". |
+| E+G QA        | `3e45254`, `a385631`            | Workstream E and G review: mask before clipping, shallow-clone commits, token-based secret params, owner email fallbacks. See "Workstreams E and G QA".                    |
+| D S0          | `3c0d39c`                       | The optional D fields, `migrateIncidentV4` (not wired), merge rules, export `environment.label`; `INCIDENT_VERSION` stays 3 until S2. See "D architecture".                |
+| F1–F5         | `9334d24`                       | Go-live docs: threat model, operations, deployment, consuming, authoring kit; stale README/SECURITY statements fixed. See "F status".                                      |
+| D S1 (D3, D7) | `96d0324`                       | Audit log with actors, action tombstones, kept closures, AAR appendices, report times to the second. See "D3 and D7 status".                                               |
+| D S2 (D1, D2) | `3353d90`                       | v4 with the load migration, unconfirmed times, the `times` close check, recordedAt compliance, backdated flags, sent text for comms. See "D1 and D2 status".               |
+| D S3 (D4, D5) | `2181dd8`                       | Separate sign-off with a logged override reason; ITSM refs with a complete-close check. See "D4 and D5 status".                                                            |
+| D S4 (D6)     | `aa88276`                       | Handover bundle: summary, Accept with an idempotent entry, acceptance decides `roles.ic` on merge. See "D6 status".                                                        |
+| D QA          | `6dffc46`, `21f76d3`, `802204a` | Workstream D review: IC and sign-off merge rules, escalation recordedAt, the comms sent-text heuristic, mask before clip. See "Workstream D QA".                           |
 
 **Next, in order:**
 
-1. **QA review of D** (diff since `fcc8bf2`), then the pre-pilot QA.
+1. **Pre-pilot QA**: one Opus pass over the whole release candidate (install from the packed `.tgz` into a fresh site, the docs, and the smoke script), then the pilot.
 2. The pilot, which needs the owner (see "Waiting on the owner").
 3. **F (docs)** alongside, finished before the pilot. `docs/operations.md` already has the smoke check and the index deploy order (F2/F3).
 
