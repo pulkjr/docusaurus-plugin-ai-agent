@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Layout from '@theme/Layout';
 import Head from '@docusaurus/Head';
 import Link from '@docusaurus/Link';
@@ -25,16 +25,21 @@ export const DEPLOYMENT_DOC_URL =
   'https://github.com/pulkjr/docusaurus-plugin-ai-agent/blob/main/docs/deployment.md';
 
 function Catalog({ file }: { file: ServicesFile }) {
-  const { search } = useLocation();
+  const location = useLocation();
+  const { search } = location;
   const initial = useMemo(() => parseServicesQuery(search), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [q, setQ] = useState(initial.q);
   const [tag, setTag] = useState(initial.tag);
-  // A client-side navigation to /services?q=x (the router location changed) updates the filter.
+  // The last query string this page wrote to the address bar itself (replaceState does not
+  // tell the router). Every other location change, even back to the first query, wins.
+  const written = useRef(search);
   useEffect(() => {
+    if (search === written.current) return;
     const next = parseServicesQuery(search);
     setQ(next.q);
     setTag(next.tag);
-  }, [search]);
+    written.current = search;
+  }, [search, location]);
   const tags = useMemo(() => allTags(file), [file]);
   const sections = useMemo(() => pageSections(file, { q, tag }), [file, q, tag]);
   const total = totalItems(file);
@@ -45,6 +50,7 @@ function Catalog({ file }: { file: ServicesFile }) {
     const next = buildServicesQuery({ q, tag });
     if (next !== window.location.search)
       window.history.replaceState(window.history.state, '', window.location.pathname + next);
+    written.current = next;
   }, [q, tag]);
 
   return (

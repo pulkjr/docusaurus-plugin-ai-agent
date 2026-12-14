@@ -79,8 +79,56 @@ const ENV_ICON = new RegExp(`^_env/[^?#\\\\\\s]+\\.(${ENV_ICON_EXTENSIONS.join('
 const CONTROL = /[\u0000-\u001f]/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** Query parameters that look like they carry a secret. The file is public. */
-const SECRET_PARAM =
-  /(token|secret|passw|pwd|signature|credential|session|bearer|auth(?!or)|key(?![a-z])|(^|[^a-z])sig([^a-z]|$))/i;
+const SECRET_TOKENS = new Set([
+  'token',
+  'accesstoken',
+  'secret',
+  'password',
+  'passwd',
+  'pass',
+  'pwd',
+  'apikey',
+  'signature',
+  'sig',
+  'credential',
+  'credentials',
+  'session',
+  'sessionid',
+  'sid',
+  'bearer',
+  'auth',
+  'authorization',
+  'jwt',
+  'otp',
+]);
+const SECRET_SUFFIXES = ['token', 'secret', 'password', 'passwd', 'apikey', 'sessionid'];
+const SECRET_WHOLE = new Set(['authcode', 'accesskey', 'secretkey', 'privatekey', 'clientkey']);
+const KEY_PREFIXES = new Set(['api', 'access', 'secret', 'private', 'client', 'signing', 'auth']);
+
+/**
+ * Whether a query parameter or fragment key looks like it carries a secret. The name is split
+ * into tokens (on `_ - .` and camelCase), so `sortKey`, `publicKey`, `hotkey`, `oauth_state`
+ * and `author` pass, while `accessToken`, `api_key`, `client_secret`, `auth_code` do not.
+ * A bare `key` or `code` is flagged; `key` after api/access/secret/private/client too.
+ */
+export function isSecretParam(name: string): boolean {
+  const tokens = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((t) => t.toLowerCase());
+  if (!tokens.length) return false;
+  const whole = tokens.join('');
+  if (SECRET_WHOLE.has(whole) || SECRET_SUFFIXES.some((x) => whole.endsWith(x))) return true;
+  if (tokens.some((t) => SECRET_TOKENS.has(t))) return true;
+  if (tokens.length === 1 && (tokens[0] === 'key' || tokens[0] === 'code')) return true;
+  for (let i = 1; i < tokens.length; i++) {
+    if (tokens[i] === 'key' && KEY_PREFIXES.has(tokens[i - 1]!)) return true;
+    if (tokens[i] === 'code' && ['auth', 'authorization', 'oauth'].includes(tokens[i - 1]!))
+      return true;
+  }
+  return false;
+}
 
 export type IconClass =
   | { kind: 'builtin'; name: ServiceIconName }
@@ -134,7 +182,7 @@ export function serviceUrlProblem(v: string): string | null {
   if (!u.hostname) return 'must be an absolute http(s) URL';
   if (u.username || u.password) return 'must not contain credentials';
   for (const name of Array.from(u.searchParams.keys()))
-    if (SECRET_PARAM.test(name)) return `must not carry a secret in the query ("${name}")`;
+    if (isSecretParam(name)) return `must not carry a secret in the query ("${name}")`;
   if (u.hash.length > 1) {
     const frag = u.hash.slice(1).replace(/^[?]/, '');
     for (const part of frag.split(/[&;]/)) {
@@ -145,7 +193,7 @@ export function serviceUrlProblem(v: string): string | null {
       } catch {
         /* keep the raw name */
       }
-      if (part.includes('=') && SECRET_PARAM.test(dec))
+      if (part.includes('=') && isSecretParam(dec))
         return `must not carry a secret in the fragment ("${dec}")`;
     }
   }

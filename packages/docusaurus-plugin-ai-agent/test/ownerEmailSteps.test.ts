@@ -186,6 +186,19 @@ describe('owner recipients (E3)', () => {
     expect(ownerRecipients([t()], ['p@x.example'], 'P').emails).toEqual(['p@x.example']);
   });
 
+  it('skips owners named without an address and falls down the chain', () => {
+    expect(ownerRecipients([t(['Ops team'])], ['p@x.example'], 'P').emails).toEqual([
+      'p@x.example',
+    ]);
+    const dflt = { url: '/x', title: 'x', owners: ['Ops team'], defaultOwners: ['d@x.example'] };
+    const r = ownerRecipients([dflt], ['Also a team'], 'P');
+    expect(r.emails).toEqual(['d@x.example']);
+    expect(r.named).toEqual(['Ops team', 'Also a team']);
+    expect(ownerRecipients([t(['Ops team'])], ['Also a team'], 'P').notice).toContain(
+      '(owner: Ops team, Also a team)',
+    );
+  });
+
   it('tells the user when nobody has an address', () => {
     const r = ownerRecipients([t(['Ops team'])], undefined, 'P');
     expect(r.emails).toEqual([]);

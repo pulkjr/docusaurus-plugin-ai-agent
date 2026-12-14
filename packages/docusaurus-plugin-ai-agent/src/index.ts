@@ -47,8 +47,9 @@ async function addCommits(
   note?: (line: string) => void,
 ): Promise<void> {
   const files = docs.map((d) => d.source.replace(/^@site[\\/]/, ''));
-  const { commits, shallow } = await lastCommits(siteDir, files);
+  const { commits, shallow, failed } = await lastCommits(siteDir, files);
   if (shallow) note?.(SHALLOW_NOTE);
+  else if (failed) note?.(`commit not recorded: git log failed (${failed})`);
   for (const d of docs) {
     const c = commits.get(d.source.replace(/^@site[\\/]/, ''));
     if (c) d.commit = c;

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
 /** Runs `git <args>` in `cwd`; resolves to its stdout. Replaceable in tests. */
@@ -9,7 +10,7 @@ const runGit: RunGit = (cwd, args) =>
     execFile(
       'git',
       args,
-      { cwd, encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
+      { cwd, encoding: 'utf8', timeout: 30_000, maxBuffer: 256 * 1024 * 1024 },
       (err, stdout) => (err ? reject(err) : resolve(stdout)),
     );
   });
@@ -19,6 +20,8 @@ export interface CommitLookup {
   commits: Map<string, string>;
   /** The repository is a shallow clone: every file would get HEAD, so no commit is recorded. */
   shallow: boolean;
+  /** Why git could not say (no git, not a repository, a timeout, too much output); else absent. */
+  failed?: string;
 }
 
 /** Said in the build summary when `shallow` is true. */
@@ -50,11 +53,21 @@ export function parseLastCommits(out: string): Map<string, string> {
   return map;
 }
 
+const real = (p: string) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
 /**
- * Short hash of the last commit touching each file, from one `git log --name-only` pass over
- * the docs folders. A shallow clone records nothing (every file would get HEAD, which changes
- * with each commit and so would change the index version on every build). A file with no
- * commit, a missing git or a timeout simply has no entry: the build never fails because of it.
+ * Short hash of the last commit touching each file, from one `git log --name-only` pass run at
+ * the repository's top level (docs may live outside the site folder, as in a monorepo). A shallow
+ * clone records nothing (every file would get HEAD, which changes with each commit and so would
+ * change the index version on every build). `--cc` makes a merge that resolved a conflict count
+ * as the last change to that file, as `git log -1 -- file` does. A file with no commit, a missing
+ * git or a timeout simply has no entry (`failed` says why): the build never fails because of it.
  */
 export async function lastCommits(
   siteDir: string,
@@ -67,25 +80,36 @@ export async function lastCommits(
   try {
     if ((await run(siteDir, ['rev-parse', '--is-shallow-repository'])).trim() === 'true')
       return { commits: new Map(), shallow: true };
-    const out = await run(siteDir, [
+    const top = real((await run(siteDir, ['rev-parse', '--show-toplevel'])).trim());
+    if (!top) return none;
+    const site = real(siteDir);
+    // The indexer's path (relative to the site) → the same file relative to the repository.
+    const rel = new Map<string, string>();
+    for (const f of unique) {
+      const r = path.relative(top, path.resolve(site, f)).replace(/\\/g, '/');
+      if (r && !r.startsWith('..') && !path.isAbsolute(r)) rel.set(f, r);
+    }
+    if (!rel.size) return none;
+    const out = await run(top, [
       '-c',
       'core.quotePath=false',
       'log',
-      '--relative',
+      '--cc',
       '--no-renames',
       `--format=${MARK}%h`,
       '--name-only',
       '--',
-      ...dirsOf(unique),
+      ...dirsOf(Array.from(rel.values())),
     ]);
     const all = parseLastCommits(out);
     const commits = new Map<string, string>();
-    for (const f of unique) {
-      const h = all.get(f.replace(/\\/g, '/'));
+    for (const [f, r] of rel) {
+      const h = all.get(r);
       if (h) commits.set(f, h);
     }
     return { commits, shallow: false };
-  } catch {
-    return none; // no git, not a repository, or a timeout
+  } catch (err) {
+    const why = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    return { commits: new Map(), shallow: false, failed: why || 'unknown error' };
   }
 }

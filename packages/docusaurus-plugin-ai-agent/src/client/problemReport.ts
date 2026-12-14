@@ -128,7 +128,11 @@ export function reportRecipients(
   if (target.kind === 'mailto' && target.to) {
     return { emails: [target.to], named: [], notice: '' };
   }
-  return ownerRecipients([step], docsOwner ? [docsOwner] : undefined, pageTitle);
+  const site = (docsOwner ?? '')
+    .split(/[,;\s]+/)
+    .map((o) => o.trim())
+    .filter(Boolean);
+  return ownerRecipients([step], site.length ? site : undefined, pageTitle);
 }
 
 const VAR = /\{(title|body|page|kind)\}/g;

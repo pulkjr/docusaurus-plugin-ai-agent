@@ -262,6 +262,11 @@ describe('revision in the index (plan E1)', () => {
     expect(isoFromDocs(0)).toBeUndefined();
   });
 
+  const git =
+    (top: string, log = '', shallow = 'false') =>
+    async (_cwd: string, args: string[]) =>
+      args[0] === 'rev-parse' ? (args[1] === '--show-toplevel' ? `${top}\n` : `${shallow}\n`) : log;
+
   it('maps each file to its newest commit in one git pass', async () => {
     const log = [
       '\u0001bbbb222',
@@ -273,9 +278,7 @@ describe('revision in the index (plan E1)', () => {
       'docs/b.md',
       '',
     ].join('\n');
-    const run = vi.fn(async (_cwd: string, args: string[]) =>
-      args[0] === 'rev-parse' ? 'false\n' : log,
-    );
+    const run = vi.fn(git('/site', log));
     const out = await lastCommits(
       '/site',
       ['docs/a.md', 'docs/b.md', 'docs/sub/c.md', 'docs/x.md'],
@@ -287,16 +290,54 @@ describe('revision in the index (plan E1)', () => {
       'docs/b.md': 'aaaa111',
       'docs/sub/c.md': 'bbbb222',
     });
-    expect(run).toHaveBeenCalledTimes(2);
-    const args = run.mock.calls[1]![1];
+    expect(run).toHaveBeenCalledTimes(3);
+    const args = run.mock.calls[2]![1];
+    expect(run.mock.calls[2]![0]).toBe('/site');
     expect(args).toContain('--no-renames');
+    expect(args).not.toContain('--relative');
     expect(args.slice(args.indexOf('--') + 1)).toEqual(['docs']);
   });
 
-  it('records no commit in a shallow clone, and says why', async () => {
-    const run = vi.fn(async (_cwd: string, args: string[]) =>
-      args[0] === 'rev-parse' ? 'true\n' : 'never used',
+  it('finds docs outside the site folder (a monorepo), from the repository top level', async () => {
+    const log = ['\u0001cccc333', 'shared/s.md', '', '\u0001dddd444', 'site/docs/a.md', ''].join(
+      '\n',
     );
+    const run = vi.fn(git('/repo', log));
+    const out = await lastCommits(
+      '/repo/site',
+      ['docs/a.md', '../shared/s.md', '../../x/y.md'],
+      run,
+    );
+    expect(Object.fromEntries(out.commits)).toEqual({
+      'docs/a.md': 'dddd444',
+      '../shared/s.md': 'cccc333',
+    });
+    const call = run.mock.calls[2]!;
+    expect(call[0]).toBe('/repo');
+    expect(call[1].slice(call[1].indexOf('--') + 1).sort()).toEqual(['shared', 'site/docs']);
+  });
+
+  it('gives a conflict-resolving merge the file (--cc), as the per-file lookup does', async () => {
+    const log = [
+      '\u0001fed08de', // the merge: only the conflicted file is listed under --cc
+      'docs/a.md',
+      '',
+      '\u00012842813',
+      'docs/a.md',
+      'docs/b.md',
+      '',
+    ].join('\n');
+    const run = vi.fn(git('/site', log));
+    const out = await lastCommits('/site', ['docs/a.md', 'docs/b.md'], run);
+    expect(run.mock.calls[2]![1]).toContain('--cc');
+    expect(Object.fromEntries(out.commits)).toEqual({
+      'docs/a.md': 'fed08de',
+      'docs/b.md': '2842813',
+    });
+  });
+
+  it('records no commit in a shallow clone, and says why', async () => {
+    const run = vi.fn(git('/site', 'never used', 'true'));
     const out = await lastCommits('/site', ['docs/a.md'], run);
     expect(out.shallow).toBe(true);
     expect(out.commits.size).toBe(0);
@@ -305,14 +346,23 @@ describe('revision in the index (plan E1)', () => {
     expect(SHALLOW_NOTE).toContain('fetch-depth: 0');
   });
 
-  it('does not throw without git, and ignores malformed output', async () => {
+  it('does not throw without git or on a failed log, and says why', async () => {
     const fail = vi.fn(async () => {
       throw new Error('spawn git ENOENT');
     });
     expect(await lastCommits('/site', ['docs/a.md'], fail)).toEqual({
       commits: new Map(),
       shallow: false,
+      failed: 'spawn git ENOENT',
     });
+    const overflow = vi.fn(async (_c: string, args: string[]) => {
+      if (args[0] === 'log' || args.includes('log'))
+        throw new Error('stdout maxBuffer length exceeded');
+      return args[1] === '--show-toplevel' ? '/site\n' : 'false\n';
+    });
+    const out = await lastCommits('/site', ['docs/a.md'], overflow);
+    expect(out.commits.size).toBe(0);
+    expect(out.failed).toContain('maxBuffer');
     expect(parseLastCommits('junk\n\u0001not a hash\ndocs/a.md\n').size).toBe(0);
   });
 });

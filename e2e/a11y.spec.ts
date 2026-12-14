@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Page, type Route, type TestInfo } from '@playwright/test';
 import { bigFile } from './helpers/services';
 import { ask, nonce, openChat, waitForRequests } from './helpers/resilience';
 
@@ -317,7 +317,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         .fill('Name the cluster');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByText('Name the cluster')).toBeVisible();
-      await page.route('**/ai-agent/index.json', () => undefined);
+      const held: Route[] = [];
+      await page.route('**/ai-agent/index.json', (r) => void held.push(r));
       await page.goto('/incident');
       await page.getByRole('button', { name: /^Incident SEV2/ }).click();
       await page.getByRole('link', { name: 'Procedures' }).click();
@@ -331,6 +332,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
         page.getByRole('status').filter({ hasText: 'Docs index unavailable' }),
       ).toBeVisible();
       await audit(page, info, 'owner-email-index-unavailable', ['main']);
+      // The index arrives after the text was edited: the refresh button is offered.
+      await page.getByRole('textbox', { name: 'Message' }).fill('My own words');
+      for (const r of held) await r.continue();
+      await expect(page.getByRole('button', { name: 'Refresh draft' })).toBeVisible();
+      await audit(page, info, 'owner-email-refresh-draft', ['main']);
     });
 
     test('services file: about page section, ok with a skipped item, then missing', async ({

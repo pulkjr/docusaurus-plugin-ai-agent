@@ -248,6 +248,14 @@ describe('report recipient fallback (QA)', () => {
     const r = reportRecipients({ kind: 'mailto' }, undefined, 'Chat', 'docs@example.com');
     expect(r.emails).toEqual(['docs@example.com']);
     expect(reportRecipients({ kind: 'mailto' }, undefined, 'Chat').emails).toEqual([]);
+    expect(
+      reportRecipients(
+        { kind: 'mailto' },
+        undefined,
+        'Chat',
+        'a@example.com, b@example.com; c@example.com',
+      ).emails,
+    ).toEqual(['a@example.com', 'b@example.com', 'c@example.com']);
     // A doc's own owner still comes first.
     const step: StepTarget = { url: '/x', title: 'x', owners: ['own@example.com'] };
     expect(reportRecipients({ kind: 'mailto' }, step, 'x', 'docs@example.com').emails).toEqual([

@@ -8,6 +8,7 @@ import { Ajv } from 'ajv';
 import { describe, expect, it } from 'vitest';
 import {
   classifyIcon,
+  isSecretParam,
   parseServicesFile,
   SERVICE_ICON_NAMES,
   serviceUrlProblem,
@@ -66,6 +67,8 @@ const CASES: [string, unknown, number, boolean][] = [
   ['remote icon', file(item({ icon: 'https://evil.example/i.svg' })), 1, false],
   ['data icon', file(item({ icon: 'data:image/svg+xml,x' })), 1, false],
   ['icon with ..', file(item({ icon: '_env/../x.svg' })), 1, false],
+  ['icon with %2e%2e', file(item({ icon: '_env/%2e%2e/x.svg' })), 1, false],
+  ['icon with %2f', file(item({ icon: '_env/a%2fb.svg' })), 1, false],
   ['icon outside _env', file(item({ icon: 'icons/x.svg' })), 1, false],
   // Beyond JSON Schema: both pass it, the code reports them.
   ['duplicate id', file(item(), item({ name: 'B' })), 1, true],
@@ -136,6 +139,48 @@ describe('parseServicesFile', () => {
       problems: ['schema must be "ai-agent.services/v1"'],
     });
   });
+});
+
+describe('secret parameter names', () => {
+  it.each([
+    'authorization',
+    'Authorization',
+    'pass',
+    'jwt',
+    'otp',
+    'code',
+    'auth_code',
+    'authCode',
+    'apiKey',
+    'api_key',
+    'key',
+    'accessToken',
+    'access_token',
+    'accesstoken',
+    'sessionid',
+    'client_secret',
+    'clientsecret',
+    'X-Auth-Token',
+    'secretKey',
+    'privateKey',
+    'sid',
+  ])('flags %s', (n) => expect(isSecretParam(n)).toBe(true));
+  it.each([
+    'sortKey',
+    'publicKey',
+    'hotkey',
+    'monkey',
+    'oauth_state',
+    'author',
+    'keyword',
+    'countryCode',
+    'zipCode',
+    'view',
+    'page',
+    'q',
+    'tag',
+    'passenger',
+  ])('allows %s', (n) => expect(isSecretParam(n)).toBe(false));
 });
 
 describe('encoded paths and secret names (QA)', () => {

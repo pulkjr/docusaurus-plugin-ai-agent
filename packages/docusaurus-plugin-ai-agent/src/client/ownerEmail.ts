@@ -195,14 +195,20 @@ export function ownerRecipients(
   procedureOwners: string[] | undefined,
   procedureTitle: string,
 ): Recipients {
-  const fromSteps = steps.flatMap((s) => s?.owners ?? []);
-  const owners = emailsOf(fromSteps).length
-    ? fromSteps
-    : [...fromSteps, ...(procedureOwners ?? [])];
-  const defaults = steps.flatMap((s) => s?.defaultOwners ?? []);
-  const uniq = Array.from(new Set(owners.length ? owners : defaults));
-  const emails = emailsOf(uniq);
-  const named = uniq.filter((o) => !emails.includes(o));
+  // In order: the step docs' owners, the procedure's (or the site's), the default. The first
+  // tier with an address wins; owners named without an address never block the next tier.
+  const tiers = [
+    steps.flatMap((s) => s?.owners ?? []),
+    procedureOwners ?? [],
+    steps.flatMap((s) => s?.defaultOwners ?? []),
+  ].map((t) => Array.from(new Set(t)));
+  let emails: string[] = [];
+  const named: string[] = [];
+  for (const tier of tiers) {
+    emails = emailsOf(tier);
+    for (const o of tier) if (!emails.includes(o) && !named.includes(o)) named.push(o);
+    if (emails.length) break;
+  }
   const notice = emails.length
     ? ''
     : `No owner address found for “${procedureTitle}”${named.length ? ` (owner: ${named.join(', ')})` : ''}. The message is kept: add an address, or copy it instead.`;

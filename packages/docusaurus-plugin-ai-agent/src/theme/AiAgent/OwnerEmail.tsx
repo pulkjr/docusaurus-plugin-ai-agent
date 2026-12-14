@@ -135,11 +135,42 @@ function OwnerEmailForm({
   const [to, setTo] = useState(who.emails.join(', '));
   const [subject, setSubject] = useState(initial.subject);
   const [body, setBody] = useState(initial.body);
+  // The index can arrive after the 5s fallback: re-draft if the text is still the generated one,
+  // else offer a button so the user's edits are never overwritten.
+  const startedWithData = useRef(Boolean(data));
+  const generated = useRef({
+    to: who.emails.join(', '),
+    subject: initial.subject,
+    body: initial.body,
+  });
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState('');
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
+  const refreshDraft = () => {
+    setTo(who.emails.join(', '));
+    setSubject(initial.subject);
+    setBody(initial.body);
+    generated.current = { to: who.emails.join(', '), subject: initial.subject, body: initial.body };
+    setStale(false);
+  };
+  useEffect(() => {
+    if (!data || startedWithData.current) return;
+    startedWithData.current = true;
+    if (body === generated.current.body) {
+      if (to === generated.current.to) setTo(who.emails.join(', ')); // else keep the address as typed
+      setSubject(initial.subject);
+      setBody(initial.body);
+      generated.current = {
+        to: who.emails.join(', '),
+        subject: initial.subject,
+        body: initial.body,
+      };
+    } else setStale(true);
+    // Runs once, when the index first arrives.
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canAi = config.aiEnabled && Boolean(config.endpoint);
   const recipients = to
@@ -206,6 +237,14 @@ function OwnerEmailForm({
       {!data && (
         <p className={styles.warn} role="status">
           {INDEX_UNAVAILABLE}
+        </p>
+      )}
+      {data && stale && (
+        <p className={styles.warn} role="status">
+          Docs index loaded.{' '}
+          <Button variant="ghost" onClick={refreshDraft}>
+            Refresh draft
+          </Button>
         </p>
       )}
       {!to.trim() && (

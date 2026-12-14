@@ -194,6 +194,14 @@ test.describe('/services', () => {
     });
     await expect(page.getByLabel('Filter services')).toHaveValue('vcenter 03');
     await expect(page.getByTestId('services-shown')).toHaveText('1 of 13 services');
+    // Typing rewrites the address; navigating back to the first query still resets the filter.
+    await page.getByLabel('Filter services').fill('graf');
+    await expect(page).toHaveURL(/\/services\?q=graf$/);
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/services?q=vcenter%2003');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    });
+    await expect(page.getByLabel('Filter services')).toHaveValue('vcenter 03');
   });
 
   test('tag buttons filter and toggle, and ?tag= pre-selects', async ({ page }) => {
