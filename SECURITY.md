@@ -6,7 +6,7 @@ Please report vulnerabilities privately via **GitHub → Security → Report a v
 
 ## Threat model (summary)
 
-- **Static site, no server.** The plugin ships no backend. The LLM endpoint URL is fixed at build time.
+- **Static site, no server.** The plugin ships no backend. The build is environment-neutral and carries no LLM endpoint. The endpoint is in a deploy-side file (`_env/ai-agent.env.json`) that the web host controls, and the CSP `connect-src` must allow it. See [the threat model](docs/security/threat-model.md).
 - **User API keys live in the browser.** Keys are stored in `localStorage` for the site's origin and sent only to the configured endpoint as a `Bearer` token. Any XSS on the docs site could read the key, so:
   - Serve the site with a strict **Content-Security-Policy**. The whole e2e suite runs with this policy enforced and fails on any violation:
 

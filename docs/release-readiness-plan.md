@@ -385,13 +385,13 @@ Each environment has its own vCenter servers, service manager and other tools. A
 
 ### F. Documentation for go-live
 
-| ID  | Document                                                                                                                                                                                                                                                                                                                                                                                                       | For              | Effort |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------ |
-| F1  | `docs/security/threat-model.md` (STRIDE: key theft, prompt injection, link exfiltration, shared machine), the data-flow diagram, data classification ("what may be pasted"), retention per store, and "local records are working notes, not the system of record"                                                                                                                                              | Security board   | M      |
-| F2  | `docs/operations.md`: deploy, rollback, kill switch, smoke check, FAQs for locked keys and 429s, escalation to the proxy team, service owner, on-call rota                                                                                                                                                                                                                                                     | Platform/support | S      |
-| F3  | `docs/deployment.md`: base URL and subpath, cache headers, CSP (A7), IIS/nginx/Apache examples, atomic deploy, and the **environment file**: its shape (Appendix C), where it goes on IIS and Apache, how to validate it, the **services file** (Appendix D), and the air-gapped setup (AI off, no proxy checks)                                                                                               | Hosting          | S      |
-| F4  | `docs/consuming.md`: install source (internal registry or the release `.tgz` with its SHA-256), `.npmrc` proxy settings, exact pinning, upgrade and rollback, and the breaking-change policy (options, swizzle targets and storage are all public API). Supported range: Docusaurus ≥ 3.5 with React 18/19. Note that fresh installs of Docusaurus < 3.10 need an older webpack pinned (see the Phase 0 notes) | Your docs site   | S      |
-| F5  | Authoring kit: runbook and procedure templates with full front matter, a style guide (one action per step, verify, rollback, destructive-step callouts), and a PR review checklist                                                                                                                                                                                                                             | Writers          | S      |
+| ID    | Document                                                                                                                                                                                                                                                                                                                                                                                                       | For              | Effort |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------ |
+| ✅ F1 | `docs/security/threat-model.md` (STRIDE: key theft, prompt injection, link exfiltration, shared machine), the data-flow diagram, data classification ("what may be pasted"), retention per store, and "local records are working notes, not the system of record"                                                                                                                                              | Security board   | M      |
+| ✅ F2 | `docs/operations.md`: deploy, rollback, kill switch, smoke check, FAQs for locked keys and 429s, escalation to the proxy team, service owner, on-call rota                                                                                                                                                                                                                                                     | Platform/support | S      |
+| ✅ F3 | `docs/deployment.md`: base URL and subpath, cache headers, CSP (A7), IIS/nginx/Apache examples, atomic deploy, and the **environment file**: its shape (Appendix C), where it goes on IIS and Apache, how to validate it, the **services file** (Appendix D), and the air-gapped setup (AI off, no proxy checks)                                                                                               | Hosting          | S      |
+| ✅ F4 | `docs/consuming.md`: install source (internal registry or the release `.tgz` with its SHA-256), `.npmrc` proxy settings, exact pinning, upgrade and rollback, and the breaking-change policy (options, swizzle targets and storage are all public API). Supported range: Docusaurus ≥ 3.5 with React 18/19. Note that fresh installs of Docusaurus < 3.10 need an older webpack pinned (see the Phase 0 notes) | Your docs site   | S      |
+| ✅ F5 | Authoring kit: runbook and procedure templates with full front matter, a style guide (one action per step, verify, rollback, destructive-step callouts), and a PR review checklist                                                                                                                                                                                                                             | Writers          | S      |
 
 **v0.1.0 exit criteria:**
 
@@ -401,6 +401,12 @@ Each environment has its own vCenter servers, service manager and other tools. A
 - A one-week pilot with 3–5 on-call admins on the real docs runs with no blocker found.
 
 ---
+
+**F status (2026-12-14): done.** Docs written by a Sonnet writer and checked against the code: `docs/security/threat-model.md` (F1: the scribe position, a Mermaid data flow, STRIDE, what may be pasted, retention per store), `docs/operations.md` (F2: who runs it, deploy, rollback, kill switch, FAQs, escalation and the proxy team's questions), `docs/deployment.md` (F3: base URL, cache headers, CSP, IIS/Apache/nginx, the env and services files, full-clone builds, air-gapped mode), `docs/consuming.md` (F4) and `docs/authoring/` (F5: templates, style guide, review checklist). Stale statements fixed in the root README (endpoint from the env file), SECURITY.md, the plugin README (un-strike carries over; sessionStorage items) and Appendix B.
+
+- **Untested:** the IIS/Apache/nginx snippets (check on the pilot host), `npm publish ./x.tgz --provenance=false` to an internal registry, and webpack pins for Docusaurus 3.6–3.9.
+- **Owner approval needed:** the breaking-change policy in `docs/consuming.md` is marked "Draft: pending owner approval".
+- **Not built yet, and the docs say so:** `change: normal|standard` front matter (P2.3); `environment.airGapped` only parsed (AI off comes from `ai.enabled`); the env file's `links.*` and `cmdb.*` are not used by any screen yet. The `.tgz` doesn't include `scripts/` (csp.mjs, smoke): the docs say to copy them from the same release tag.
 
 ## Phase 2: v0.2.0, the practices integration. About 3–4 weeks after go-live
 
@@ -484,6 +490,7 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 | E2/E3         | `d76f41c`, `8eff23d` | Owner email per step with an exact `copyOf` source and masked excerpts; Report a problem and "This answer was wrong" (`feedback` option). See "E2 status" and "E3 status". |
 | E+G QA        | `3e45254`, `a385631` | Workstream E and G review: mask before clipping, shallow-clone commits, token-based secret params, owner email fallbacks. See "Workstreams E and G QA".                    |
 | D S0          | `3c0d39c`            | The optional D fields, `migrateIncidentV4` (not wired), merge rules, export `environment.label`; `INCIDENT_VERSION` stays 3 until S2. See "D architecture".                |
+| F1–F5         | (pending)            | Go-live docs: threat model, operations, deployment, consuming, authoring kit; stale README/SECURITY statements fixed. See "F status".                                      |
 
 **Next, in order:**
 
@@ -496,6 +503,7 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 - The Release workflow fails until "Allow GitHub Actions to create and approve pull requests" is on, or a `RELEASE_PLEASE_TOKEN` secret is added.
 - Don't merge the 0.1.0 release PR before the pilot. Remove `release-as: 0.1.0` from `release-please-config.json` after v0.1.0.
 - The Dependabot npm updater failed. Its log needs repo write access to read.
+- Approve or edit the draft breaking-change policy in `docs/consuming.md`.
 - npm publish, releases, tags and repo settings all need the owner's approval.
 
 **Working notes:**
@@ -523,14 +531,14 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 
 ## Appendix B: Requirements for the hosting team
 
-- Serve under the `baseUrl`, with a fallback for client routes (`/incident`, `/worklog`, `/chat`, `/search`, `/about`).
+- Serve under the `baseUrl`. Plugin routes (`/incident`, `/worklog`, `/chat`, `/search`, `/about`, `/services`) are built as static `index.html` files, so no client-route fallback is needed.
 - Cache headers:
   - `assets/**` and the hashed `ai-agent/*.json` files: `public, max-age=31536000, immutable`;
-  - HTML, `ai-agent/index.json` and `runtime.json`: `no-cache`.
+  - HTML, `ai-agent/index.json` and the environment file (`_env/ai-agent.env.json`): `no-cache`.
 - Gzip or brotli for `.js` and `.json`. Atomic deploys that keep the previous release's hashed files for at least 24 hours.
 - Use the CSP from A7, with `connect-src` set to self plus the proxy host.
 - On IIS: a `.json` MIME type and trailing-slash rewrites.
-- Ops can edit `runtime.json` without a deploy.
+- Ops can edit the environment file (`_env/ai-agent.env.json`) without a deploy.
 - Serve the **services file** from the same `_env/` folder (Appendix D), with the same `no-cache` rule.
 - Map the **environment file** into the site at `<baseUrl>_env/ai-agent.env.json`, from a folder **outside** the deploy folder, so deploys never overwrite it (Appendix C). Serve it with `no-cache` and `application/json`.
 

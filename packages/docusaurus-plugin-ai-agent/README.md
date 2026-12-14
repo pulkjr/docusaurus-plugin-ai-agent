@@ -306,7 +306,7 @@ Placeholders: `page.title`, `page.url`, `page.section`, `procedure.title`, `proc
 
 ## Browser storage
 
-Everything the plugin keeps (API key, chats, work-log runs, incidents, settings) is in the browser's `localStorage`, apart from chats when `chatHistory.storage` is `'session'`. Nothing is sent to a server.
+Everything the plugin keeps (API key, chats, work-log runs, incidents, settings) is in the browser's `localStorage`, apart from these `sessionStorage` items: `lastError` (the last error, masked), `activeChat` (the chat open in this tab) and, when `chatHistory.storage` is `'session'`, the chats themselves. Nothing is sent to a server.
 
 - **Per site.** Keys are prefixed with the site's `baseUrl`, e.g. `ai-agent@/ops/:run:<id>`, so two sites served from one origin never see each other's data. Keys from versions before this prefix are moved, once, to the first site that loads after the upgrade.
 - **Versioned.** Each stored run, chat and incident has a schema version `v` (missing means 0). Schemas only gain fields. A record written by a newer version still loads, and saving it keeps its `v` and every field this version doesn't know.
@@ -327,7 +327,7 @@ Importing merges by id and never deletes anything:
 - An entry edited in both browsers keeps the later edit, and every other version stays in its history.
 - A done action, or a ticked step, stays done.
 - Importing the same file again changes nothing. When two browsers import each other's exports, they end up with the same timeline.
-- Clearing a field, or un-striking an entry, does not carry over: the other side's value comes back on import.
+- Un-striking an entry carries over (the strike history is merged). Clearing a field does not: the other side's value comes back on import.
 
 ## Swizzling
 

@@ -26,6 +26,16 @@ A Docusaurus v3 plugin for operations documentation. It adds:
 ┌ Ops Docs  Docs  🔍 Search docs or ask the agent…                                  🤖  ◐ ┐
 ```
 
+## Documentation
+
+| For                  | Read                                                                                                                                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hosting              | [Deployment](docs/deployment.md): base URL, cache headers, CSP, IIS/Apache/nginx, environment and services files                                                                                                                   |
+| Platform and support | [Operations](docs/operations.md): deploy, rollback, kill switch, smoke check, FAQs, escalation                                                                                                                                     |
+| Security board       | [Threat model](docs/security/threat-model.md): data flow, STRIDE, data classification, retention                                                                                                                                   |
+| Your docs site team  | [Consuming the plugin](docs/consuming.md): install, pinning, upgrade, breaking-change policy                                                                                                                                       |
+| Writers              | [Authoring kit](docs/authoring/style-guide.md): style guide, [runbook](docs/authoring/runbook-template.md) and [procedure](docs/authoring/procedure-template.md) templates, [review checklist](docs/authoring/review-checklist.md) |
+
 ## Repository layout
 
 | Path                                  | What                                                                                  |
@@ -69,10 +79,8 @@ plugins: [
   [
     'docusaurus-plugin-ai-agent',
     {
-      endpoint: process.env.AI_AGENT_ENDPOINT, // e.g. https://llm-proxy.corp/v1 (fixed at build)
-      chatModel: 'gpt-4.1-mini',
+      // The LLM endpoint is not set here. In production it comes from _env/ai-agent.env.json on each server.
       apiKeyHelpUrl: '/docs/ai-agent/api-key', // your "how to get / unlock a key" page
-      apiKeyUnlockUrl: 'https://llm-proxy.corp/unlock',
       // apiKeyCheckPath: '/key', // authenticated GET used to verify keys (default /models)
       // chatHistory: { storage: 'local', maxChats: 20, retentionDays: 14 }, // 'session' = tab only
     },
@@ -89,7 +97,7 @@ themeConfig: {
 },
 ```
 
-If you omit `endpoint`, the plugin runs in **search-only mode**.
+The `endpoint`, `chatModel`, `modelAllowlist` and `apiKeyUnlockUrl` options are for the dev server (`docusaurus start`) only. A production build ignores them and warns, because plugin options are visible in the bundle. Each server provides the endpoint in `<baseUrl>_env/ai-agent.env.json`, outside the deployed folder, so one build works in every environment. If that file is missing or invalid, has no endpoint, or sets `ai.enabled: false`, the plugin runs in **search-only mode** (AI off; search, work log and incidents still work). See [Deployment](docs/deployment.md#the-environment-file).
 
 Requirements for the LLM gateway:
 
