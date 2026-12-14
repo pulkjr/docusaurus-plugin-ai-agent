@@ -375,6 +375,14 @@ Each environment has its own vCenter servers, service manager and other tools. A
 - G3: the `services.routePath` option (default `/services`, always registered, in the default `excludeRoutes`). The header shows the file's `title` or "Environment tools", plus the environment label. Cards sit in a grid; the text and tag filters (`aria-pressed`) sync with `?q=` and `?tag=` through `replaceState`; a polite count. Missing or empty: "No services are configured for this environment." plus a link to `docs/deployment.md` on GitHub (**F3 must create that file**). Invalid or error: a link to `/about`. The pure logic is in `client/servicesFilter.ts`.
 - Tests: `test/servicesFilter.test.ts`, `e2e/services-ui.spec.ts`, and a11y cases (the menu, the page states, and the narrow menu entry at all three widths). Counts: 634 unit, 114 e2e, 84 a11y.
 
+**Workstreams E and G QA (2026-12-14): done.** An Opus review of `10308cf..7d7a925` found no blockers, 1 major issue (the answer context was cut before it was masked, so part of a token leaked), 9 minor ones and some nits. They were fixed in `3e45254`. The re-check found 2 major regressions in those fixes (the single-pass git log dropped docs outside `siteDir`; the secret-param regex missed `authorization` and rejected `sortKey`/`publicKey`), and those were fixed in `a385631`.
+
+- Revisions (`node/revision.ts`): one `git log --cc --no-renames --name-only` from the repository top level, mapped back to the source paths. **A shallow clone records no commit**, and the build summary says "commit not recorded: shallow clone (use a full clone, e.g. actions/checkout fetch-depth: 0)", so the index version doesn't change on every build. A git failure is reported, not silent. **F3 must document full clones for deploy builds.**
+- Services: `isSecretParam()` uses token-boundary matching (`key` and `code` only when qualified) and also checks fragments. An icon path may contain no `%` (in the parser and the schema).
+- Feedback and email: mask, then clip, everywhere; `docsOwner` is in `ClientConfig` as the last recipient fallback (split on commas, semicolons and spaces); recipients resolve in tiers and skip owners with no address; OwnerEmail drafts without the index after 5s and re-drafts or offers "Refresh draft" when it arrives; a malformed hash doesn't block the report dialog.
+- The EnvToolsMenu returns focus to its button; `/services` follows every client-side navigation; `parseReviewDate` rejects impossible dates.
+- Counts after E, G and S0: 743 unit, 127 e2e, 90 a11y.
+
 ### F. Documentation for go-live
 
 | ID  | Document                                                                                                                                                                                                                                                                                                                                                                                                       | For              | Effort |
@@ -474,11 +482,13 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 | E1/E4, G1/G4  | `eda37c9`            | Doc revision and ownership in the index (`INCIDENT_VERSION` 3, `RUN_VERSION` 2); services file loader, schema and icons. See "E1/E4 status" and "G1/G4 status".            |
 | G2/G3         | `501837d`            | `EnvToolsMenu.tsx`, `/services` page, `client/servicesFilter.ts`. See "G2/G3 status".                                                                                      |
 | E2/E3         | `d76f41c`, `8eff23d` | Owner email per step with an exact `copyOf` source and masked excerpts; Report a problem and "This answer was wrong" (`feedback` option). See "E2 status" and "E3 status". |
+| E+G QA        | `3e45254`, `a385631` | Workstream E and G review: mask before clipping, shallow-clone commits, token-based secret params, owner email fallbacks. See "Workstreams E and G QA".                    |
+| D S0          | `3c0d39c`            | The optional D fields, `migrateIncidentV4` (not wired), merge rules, export `environment.label`; `INCIDENT_VERSION` stays 3 until S2. See "D architecture".                |
 
 **Next, in order:**
 
-1. **E and G** in parallel where the files don't overlap. G1 reuses the `envStore`/`parseEnvFile` patterns and the `_env/` mapping in `serve-build.mjs`.
-2. **D** (incident integrity), after or alongside C.
+1. **D**: S1 (D3+D7), then S2 (D1+D2, which bumps `INCIDENT_VERSION` to 4 together with the migration), then S3 (D4+D5), then S4 (D6). See "D architecture".
+2. The QA review of D, then the pre-pilot QA.
 3. **F (docs)** alongside, finished before the pilot. `docs/operations.md` already has the smoke check and the index deploy order (F2/F3).
 
 **Waiting on the owner** (outward-facing: ask, never do):
