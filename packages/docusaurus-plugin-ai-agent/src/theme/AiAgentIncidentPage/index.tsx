@@ -278,18 +278,28 @@ function importIncident(text: string, route: string): ImportOutcome {
   if ('error' in parsed) return { ok: false, message: parsed.error };
   const r = incidents.importRecord(parsed.incident);
   const link = <Link to={incidentHref(route, r.incident.id)}>{r.incident.ref}</Link>;
+  const handed = parsed.handover
+    ? ` This file is a handover from ${parsed.handover.from}: open the incident to accept it.`
+    : '';
   if (r.isNew) {
     return {
       ok: true,
       message: (
         <>
-          Imported {link}: {r.incident.title}.
+          Imported {link}: {r.incident.title}.{handed}
         </>
       ),
     };
   }
   if (!r.changed) {
-    return { ok: true, message: <>Nothing new: {link} already has everything in this file.</> };
+    return {
+      ok: true,
+      message: (
+        <>
+          Nothing new: {link} already has everything in this file.{handed}
+        </>
+      ),
+    };
   }
   const n = r.added.entries;
   const c = r.conflicts.length;
@@ -299,6 +309,7 @@ function importIncident(text: string, route: string): ImportOutcome {
       <>
         Merged into {link}: {n} new {n === 1 ? 'entry' : 'entries'}
         {c > 0 && `, ${c} ${c === 1 ? 'difference' : 'differences'} logged on its timeline`}.
+        {handed}
       </>
     ),
   };

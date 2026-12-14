@@ -216,6 +216,40 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'incident-signoff-override-filled', ['main']);
     });
 
+    test('handover: the summary preview and the incoming banner', async ({ browser }, info) => {
+      const mk = async (actor: string) => {
+        const page = await (
+          await browser.newContext({ colorScheme, reducedMotion: 'reduce' })
+        ).newPage();
+        await page.addInitScript((name) => {
+          localStorage.removeItem('theme');
+          localStorage.setItem('ai-agent@/:onboardingDismissed', '1');
+          localStorage.setItem('ai-agent@/:actor', name);
+        }, actor);
+        return page;
+      };
+      const ana = await mk('Ana');
+      await declare(ana, 'Handover check');
+      const [file] = await Promise.all([
+        ana.waitForEvent('download'),
+        ana.getByRole('button', { name: 'Hand over' }).click(),
+      ]);
+      const json = await readFile((await file.path())!, 'utf8');
+      await expect(ana.getByRole('region', { name: 'Handover downloaded' })).toBeVisible();
+      await audit(ana, info, 'handover-preview', ['main']);
+
+      const ben = await mk('Ben');
+      await ben.goto('/incident');
+      await ben.getByTestId('import-file').setInputFiles({
+        name: 'h.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(json),
+      });
+      await ben.getByRole('status').filter({ hasText: 'Imported' }).getByRole('link').click();
+      await expect(ben.getByRole('region', { name: /Handed over by Ana at/ })).toBeVisible();
+      await audit(ben, info, 'handover-banner', ['main']);
+    });
+
     test('import JSON: error and success status', async ({ page }, info) => {
       const pick = (text: string) =>
         page.getByTestId('import-file').setInputFiles({

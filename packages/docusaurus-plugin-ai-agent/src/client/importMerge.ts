@@ -38,6 +38,7 @@ import {
 import { isRun, type Run } from './worklog.js';
 import { versionOf } from './siteStorage.js';
 import { environmentStamp } from './envConfig.js';
+import { readHandover, type Handover } from './handover.js';
 
 export const INCIDENT_SCHEMA = 'ai-agent.incident/v1';
 export const WORKLOG_SCHEMA = 'ai-agent.worklog/v1';
@@ -353,6 +354,23 @@ export function mergeIncident(
     'roles.',
     (k) => ROLE_LABEL[k as Role] ?? k,
   );
+  // An accepted handover decides the incident commander (plan D6). Either copy may carry the
+  // acceptance entry that moves the role from the other copy's value to its own: the moved-to
+  // value wins and no conflict is logged (so a stale file imported again is a no-op).
+  const ic = imported.roles?.ic;
+  const localIc = local.roles.ic;
+  if (ic && localIc && ic !== localIc) {
+    const moved = (entries: TimelineEntry[], from: string, to: string) =>
+      entries.some(
+        (e) => e.change?.field === 'handover' && e.change.old === from && e.change.new === to,
+      );
+    const forward = moved(imported.entries, localIc, ic);
+    if (forward || moved(local.entries, ic, localIc)) {
+      if (forward) out.roles = { ...out.roles, ic };
+      const at = conflicts.findIndex((c) => c.field === 'roles.ic');
+      if (at >= 0) conflicts.splice(at, 1);
+    }
+  }
   out.milestones = mergeRecord(
     local.milestones,
     imported.milestones ?? {},
@@ -482,9 +500,11 @@ export function mergeIncident(
 }
 
 /** Read an `ai-agent.incident/v1` file. */
-export function parseIncidentExport(text: string): { incident: Incident } | { error: string } {
+export function parseIncidentExport(
+  text: string,
+): { incident: Incident; handover?: Handover } | { error: string } {
   if (text.length > MAX_IMPORT_BYTES) return { error: 'The file is too large to be an export.' };
-  let doc: { schema?: unknown; incident?: unknown };
+  let doc: { schema?: unknown; incident?: unknown; handover?: unknown };
   try {
     doc = JSON.parse(text) as typeof doc;
   } catch {
@@ -499,7 +519,11 @@ export function parseIncidentExport(text: string): { incident: Incident } | { er
     };
   }
   if (!isIncident(doc.incident)) return { error: 'The incident in the file is incomplete.' };
-  return { incident: migrateIncidentV4(sanitizeIncidentUrls(doc.incident)) };
+  const handover = readHandover(doc.handover);
+  return {
+    incident: migrateIncidentV4(sanitizeIncidentUrls(doc.incident)),
+    ...(handover ? { handover } : {}),
+  };
 }
 
 const safeLink = <T extends { link?: { url: string; title: string } }>(x: T): T => {

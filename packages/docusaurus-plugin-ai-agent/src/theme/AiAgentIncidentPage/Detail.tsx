@@ -55,6 +55,7 @@ import IncidentReport from './Report.js';
 import Milestones from './Milestones.js';
 import { useMilestones, type MilestonesState } from '../../client/useMilestones.js';
 import Escalations from './Escalations.js';
+import { HandoverBanner, HandoverButton, HandoverPreview } from './Handover.js';
 import IncidentTeam, { type TeamRequest } from './Team.js';
 import { isClosureKind } from './CloseOut.js';
 import Procedures from './Procedures.js';
@@ -743,6 +744,7 @@ export default function IncidentDetail({ inc }: { inc: Incident }) {
   const { incident, aiEnabled } = useAiConfig();
   const { active, actor, saveFailed, list } = useIncidents();
   const [escalateOpen, setEscalateOpen] = useState(false);
+  const [handoverText, setHandoverText] = useState<string>();
   // The tab and team member live in the URL (?tab=team&p=sme), so links can open them.
   const history = useHistory();
   const location = useLocation();
@@ -931,6 +933,7 @@ export default function IncidentDetail({ inc }: { inc: Incident }) {
                 Escalate
               </Button>
             )}
+            {!inc.closedAt && <HandoverButton inc={inc} actor={actor} onDone={setHandoverText} />}
             {!inc.closedAt && aiEnabled && <AskShortcuts onAsk={askTeam} />}
             {!inc.closedAt && (
               <Button
@@ -970,6 +973,10 @@ export default function IncidentDetail({ inc }: { inc: Incident }) {
             />
           </p>
         )}
+        {handoverText !== undefined && (
+          <HandoverPreview text={handoverText} onClose={() => setHandoverText(undefined)} />
+        )}
+        <HandoverBanner inc={inc} actor={actor} />
         {!isActive && !inc.closedAt && active && (
           <p className={styles.callout}>
             Incident mode is on for{' '}

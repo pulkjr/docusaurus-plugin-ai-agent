@@ -9,6 +9,7 @@
 import { maskSecrets } from './redact.js';
 import { environmentStamp } from './envConfig.js';
 import { revisionText } from './revision.js';
+import { handoversOf, type Handover } from './handover.js';
 import type { DocRevision } from '../shared/types.js';
 import {
   CATEGORY_LABEL,
@@ -478,6 +479,15 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
   }
   if (inc.workItemId) L.push(`| Work item | #${inc.workItemId} |`);
   itsmRows(inc, L);
+  const handovers = handoversOf(inc);
+  if (handovers.length) {
+    for (const h of handovers) {
+      const by = h.acceptedBy.length
+        ? h.acceptedBy.map((a) => `accepted by ${cell(a.name)} at ${utcStamp(a.at)}`).join('; ')
+        : 'not yet accepted';
+      L.push(`| Handover | from ${cell(h.from)} at ${utcStamp(h.at)}, ${by} |`);
+    }
+  }
   L.push('');
   L.push('## Key times (UTC)', '', '| Milestone | Time |', '|---|---|');
   for (const k of MILESTONES) {
@@ -672,6 +682,10 @@ export function changeSentence(e: TimelineEntry): string {
     if (!c.new) return `Review sign-off by ${oneLine(String(c.old ?? 'unknown'))} withdrawn${by}`;
     return `Review signed off by ${oneLine(String(c.new))}${c.reason ? `. Override reason: ${val(c.reason)}` : ''}`;
   }
+  if (c.field === 'handover') {
+    if (!c.new) return `Handed over by ${oneLine(String(c.old ?? e.actor))}`;
+    return `${oneLine(String(c.new))} accepted handover from ${oneLine(String(c.old ?? 'unknown'))}`;
+  }
   if (c.field === 'action.removed') return `Follow-up action removed${by}: ${val(c.old)}`;
   if (c.field === 'reopen')
     return `Incident reopened${by} (it had been closed: ${c.old ?? 'unknown'})`;
@@ -778,6 +792,20 @@ function struckAppendix(inc: Incident, L: string[]) {
     );
   }
 }
+
+/** The incident export plus the `handover` block (plan D6). Imports through A5 unchanged. */
+export function handoverBundle(
+  inc: Incident,
+  handover: Handover,
+  siteUrl: string,
+  now = Date.now(),
+  environmentLabel?: string | null,
+) {
+  return { ...incidentExport(inc, siteUrl, now, environmentLabel), handover };
+}
+
+export const handoverFileName = (inc: Incident, now = Date.now()) =>
+  `incident-${inc.id}-handover-${new Date(now).toISOString().replace(/[:.]/g, '-')}.json`;
 
 export const reportFileName = (inc: Incident, ext: 'md' | 'json') => `${inc.ref}-aar.${ext}`;
 

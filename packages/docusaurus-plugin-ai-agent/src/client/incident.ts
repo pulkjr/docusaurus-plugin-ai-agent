@@ -438,7 +438,7 @@ export const MAX_AGENT_ANSWER = 6000;
 const DAY = 86_400_000;
 
 let seq = 0;
-const newId = () =>
+export const newId = () =>
   `${Date.now().toString(36)}-${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
