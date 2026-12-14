@@ -23,11 +23,18 @@ import {
   metrics,
   sortedEntries,
   statusOf,
+  utcClock,
+  utcDate,
   utcStamp,
   utcTime,
+  BACKDATE_MS,
+  liveActions,
+  strikeHistory,
   type Incident,
   type Metrics,
   type Role,
+  type PreviousClosure,
+  CLOSURE_LABEL,
   type TimelineEntry,
   escalationName,
   escalationsOf,
@@ -258,10 +265,10 @@ export function incidentRecord(inc: Incident, maxChars = 60_000): string {
           .join('\n'),
     );
   }
-  if (inc.actions.length) {
+  if (liveActions(inc).length) {
     parts.push(
       'Follow-up actions already recorded:\n' +
-        inc.actions
+        liveActions(inc)
           .map((a) => `- ${a.text} (owner: ${a.owner || 'none'}, ${a.priority})`)
           .join('\n'),
     );
@@ -467,9 +474,11 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
   if (abandoned) {
     // No review for something that was not an incident: the facts, then the timeline.
     proceduresSection(inc, L);
+    previousClosuresSection(inc, L);
     timelineSection(inc, L);
     outputAppendix(inc, L);
-    return L.join('\n') + '\n';
+    struckAppendix(inc, L);
+    return maskSecrets(L.join('\n') + '\n');
   }
   if (inc.review.draft.trim()) {
     // Demote the draft's headings under the report's own structure.
@@ -543,9 +552,10 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
   }
   L.push('');
   L.push('## Follow-up actions', '');
-  if (inc.actions.length) {
+  const live = liveActions(inc);
+  if (live.length) {
     L.push('| | Action | Owner | Due | Priority | Work item |', '|---|---|---|---|---|---|');
-    for (const a of inc.actions) {
+    for (const a of live) {
       L.push(
         `| ${a.done ? '✔' : '☐'} | ${cell(a.text)} | ${cell(a.owner) || '—'} | ${a.due ?? '—'} | ${a.priority} | ${a.workItemId ? `#${a.workItemId}` : '—'} |`,
       );
@@ -557,32 +567,147 @@ export function reportMarkdown(inc: Incident, now = Date.now(), all: Incident[] 
         : '_None recorded._',
     );
   }
+  removedActionsSection(inc, L);
   L.push('');
   proceduresSection(inc, L);
+  previousClosuresSection(inc, L);
   timelineSection(inc, L);
   outputAppendix(inc, L);
+  struckAppendix(inc, L);
   // The report is printed, downloaded and copied: mask secrets once, here (plan A1).
   return maskSecrets(L.join('\n') + '\n');
 }
 
+/** What a change entry says, in words: "SEV changed from SEV3 to SEV2 by Ana". */
+export function changeSentence(e: TimelineEntry): string {
+  const c = e.change;
+  if (!c) return oneLine(e.text);
+  const by = ` by ${oneLine(e.actor)}`;
+  const val = (v: string | number | null | undefined, n = 300) => {
+    const t = oneLine(String(v ?? ''));
+    return t ? `“${t.length > n ? t.slice(0, n - 1) + '…' : t}”` : '(none)';
+  };
+  const move = (label: string, o: typeof c.old, n: typeof c.new) =>
+    `${label} changed from ${val(o)} to ${val(n)}${by}`;
+  if (c.field === 'severity')
+    return `SEV changed from ${c.old ?? '(none)'} to ${c.new ?? '(none)'}${by}`;
+  if (c.field === 'services') return move('Affected services', c.old, c.new);
+  if (c.field === 'impact') return move('Business impact', c.old, c.new);
+  if (c.field === 'workItemId') {
+    const wi = (v: typeof c.old) => (v ? `#${v}` : '(none)');
+    return `Work item changed from ${wi(c.old)} to ${wi(c.new)}${by}`;
+  }
+  if (c.field.startsWith('roles.')) {
+    const r = c.field.slice('roles.'.length) as Role;
+    const name = (v: typeof c.old) => (v ? oneLine(String(v)) : 'unassigned');
+    return `${ROLE_LABEL[r] ?? r} changed from ${name(c.old)} to ${name(c.new)}${by}`;
+  }
+  if (c.field === 'action.removed') return `Follow-up action removed${by}: ${val(c.old)}`;
+  if (c.field === 'reopen')
+    return `Incident reopened${by} (it had been closed: ${c.old ?? 'unknown'})`;
+  return `${c.field} changed from ${val(c.old)} to ${val(c.new)}${by}`;
+}
+
+/** Backfilled: written more than BACKDATE_MS after it happened. */
+export const isBackfilled = (e: Pick<TimelineEntry, 'at' | 'recordedAt'>) =>
+  e.recordedAt - e.at > BACKDATE_MS;
+
+/** "14:03:07Z", plus "† recorded 14:20:11Z" (with the date when it differs) on a backfilled row. */
+function rowTime(e: TimelineEntry): string {
+  if (!isBackfilled(e)) return utcClock(e.at);
+  const sameDay = utcDate(e.at) === utcDate(e.recordedAt);
+  const rec = sameDay ? utcClock(e.recordedAt) : utcStamp(e.recordedAt);
+  return `${utcClock(e.at)} † recorded ${rec}`;
+}
+
 function timelineSection(inc: Incident, L: string[]) {
+  const entries = reportEntries(inc);
   L.push('## Timeline (UTC)', '', '| Time | Category | Who | What |', '|---|---|---|---|');
-  for (const e of reportEntries(inc)) {
-    const who = e.source === 'system' ? 'system' : e.actor;
-    let what =
-      e.source === 'agent' ? `Asked ${cell(askedWhom(e))}: “${cell(e.text)}”` : cell(e.text);
+  for (const e of entries) {
+    // A system entry names the person whose action it records.
+    const who = e.source === 'system' ? `system (${oneLine(e.actor)})` : e.actor;
+    let what = e.change
+      ? cell(changeSentence(e))
+      : e.source === 'agent'
+        ? `Asked ${cell(askedWhom(e))}: “${cell(e.text)}”`
+        : cell(e.text);
     if (e.link && e.source !== 'agent') what += ` ([${cell(e.link.title)}](${e.link.url}))`;
     if (e.revisions?.length) what += ' _(edited)_';
-    const late = e.recordedAt - e.at > 120_000 ? ' †' : '';
-    L.push(`| ${utcTime(e.at)}${late} | ${CATEGORY_LABEL[e.category]} | ${cell(who)} | ${what} |`);
+    L.push(`| ${rowTime(e)} | ${CATEGORY_LABEL[e.category]} | ${cell(who)} | ${what} |`);
   }
-  if (reportEntries(inc).some((e) => e.recordedAt - e.at > 120_000)) {
-    L.push('', '† Logged after the fact; the time is when it happened.');
+  if (entries.some(isBackfilled)) {
+    L.push(
+      '',
+      '† Logged after the fact: the time is when it happened, and "recorded" is when it was written down.',
+    );
   }
-  const first = reportEntries(inc)[0];
-  const last = reportEntries(inc).at(-1);
+  const first = entries[0];
+  const last = entries.at(-1);
   if (first && last && utcStamp(first.at).slice(0, 10) !== utcStamp(last.at).slice(0, 10)) {
     L.push('', `Timeline runs from ${utcStamp(first.at)} to ${utcStamp(last.at)}.`);
+  }
+}
+
+/** Removed actions are kept in the record, so the report lists them (with who and when) apart from the live ones. */
+function removedActionsSection(inc: Incident, L: string[]) {
+  const gone = inc.actions.filter((a) => a.removedAt !== undefined);
+  if (!gone.length) return;
+  L.push('', '**Removed actions**', '', '| Action | Removed by | Removed at |', '|---|---|---|');
+  for (const a of gone) {
+    L.push(`| ${cell(a.text)} | ${cell(a.removedBy ?? '') || '—'} | ${utcStamp(a.removedAt!)} |`);
+  }
+}
+
+function closureSummary(p: PreviousClosure): string {
+  const bits = [
+    p.reason ? oneLine(p.reason) : '',
+    p.externalRef ? oneLine(p.externalRef) : '',
+    p.externalUrl ?? '',
+  ].filter(Boolean);
+  return `${CLOSURE_LABEL[p.kind]}${bits.length ? `: ${bits.join(', ')}` : ''}`;
+}
+
+/** Closures the incident had before it was reopened, oldest first. */
+function previousClosuresSection(inc: Incident, L: string[]) {
+  const prev = inc.previousClosures ?? [];
+  if (!prev.length) return;
+  L.push(
+    '## Previous closures',
+    '',
+    '| Closed | Closed by | How | Reopened | Reopened by |',
+    '|---|---|---|---|---|',
+  );
+  for (const p of [...prev].sort((a, b) => a.closedAt - b.closedAt)) {
+    L.push(
+      `| ${utcStamp(p.closedAt)} | ${cell(p.closedBy)} | ${cell(closureSummary(p))} | ${utcStamp(p.reopenedAt)} | ${cell(p.reopenedBy)} |`,
+    );
+  }
+  L.push('');
+}
+
+/** Every entry that was ever struck, with who struck it, when, why, and whether it was restored. */
+function struckAppendix(inc: Incident, L: string[]) {
+  const struck = sortedEntries(inc).filter((e) => strikeHistory(e).length);
+  if (!struck.length) return;
+  L.push(
+    '',
+    '## Appendix: struck entries',
+    '',
+    'Entries marked wrong stay in the record but are left out of the timeline above.',
+    '',
+    '| Entry time | Who | What | Struck or restored | Now |',
+    '|---|---|---|---|---|',
+  );
+  for (const e of struck) {
+    const history = strikeHistory(e)
+      .map(
+        (h) =>
+          `${h.action === 'strike' ? 'Struck' : 'Restored'} by ${oneLine(h.actor)} at ${utcStamp(h.at)}${h.reason ? `: ${oneLine(h.reason)}` : ''}`,
+      )
+      .join('; ');
+    L.push(
+      `| ${utcStamp(e.at)} | ${cell(e.actor)} | ${cell(e.text)} | ${cell(history)} | ${e.struck ? 'Still struck' : 'Restored'} |`,
+    );
   }
 }
 

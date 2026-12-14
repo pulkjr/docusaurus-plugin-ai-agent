@@ -89,7 +89,10 @@ export interface TimelineEntry {
   annotation?: EntryAnnotation;
   /** Audit trail (v4): the field this entry records a change to, with old and new values. */
   change?: EntryChange;
-  /** Minutes east of UTC where the entry was written (v4). */
+  /**
+   * Minutes east of UTC where the entry was written (v4): UTC+2 is 120, UTC-5 is -300.
+   * This is the negation of `Date.getTimezoneOffset()`, which counts minutes west.
+   */
   utcOffsetMinutes?: number;
 }
 
@@ -100,6 +103,7 @@ export type ChangeField =
   | 'workItemId'
   | 'severity'
   | 'roles.ic'
+  | `roles.${string}`
   | 'action.removed'
   | 'reopen'
   | 'review.draft'
@@ -439,6 +443,10 @@ export function utcStamp(t: number): string {
   );
 }
 
+/** 14:32:05Z */
+export const utcClock = (t: number) => utcStamp(t).slice(11);
+/** An entry written more than this long after it happened counts as backfilled (D2 and D7). */
+export const BACKDATE_MS = 5 * 60_000;
 /** 14:32Z */
 export const utcTime = (t: number) => utcStamp(t).slice(11, 16) + 'Z';
 /** 2026-12-12 */
@@ -660,10 +668,10 @@ export function closeChecklist(
       add(
         'actions',
         'Add at least one follow-up action, or record why none is needed.',
-        Boolean(inc.actions.length || inc.review.noActionsReason?.trim()),
+        Boolean(liveActions(inc).length || inc.review.noActionsReason?.trim()),
         'aar-actions',
       );
-      const unowned = inc.actions.filter((a) => !a.owner.trim() || !a.due).length;
+      const unowned = liveActions(inc).filter((a) => !a.owner.trim() || !a.due).length;
       add(
         'owned',
         `Give every follow-up action an owner and a due date${unowned ? ` (${unowned} missing)` : ''}.`,
@@ -707,7 +715,12 @@ export interface NewEntry {
   persona?: { id: string; name: string };
   milestone?: MilestoneMark;
   annotation?: EntryAnnotation;
+  /** Audit trail: the field this entry records a change to (clipped to MAX_CHANGE_VALUE). */
+  change?: EntryChange;
 }
+
+/** Minutes east of UTC at `t` in this browser (0 - x so a zero offset is never -0). */
+export const utcOffsetAt = (t: number): number => 0 - new Date(t).getTimezoneOffset();
 
 export function addEntry(inc: Incident, e: NewEntry, actor: string, now = Date.now()): Incident {
   const text = clip(e.text.trim(), MAX_TEXT);
@@ -721,17 +734,33 @@ export function addEntry(inc: Incident, e: NewEntry, actor: string, now = Date.n
     category: e.category,
     source: e.source ?? 'human',
     text: text || '(output attached)',
+    utcOffsetMinutes: utcOffsetAt(now),
   };
   if (detail) entry.detail = detail;
   if (e.link) entry.link = e.link;
   if (e.persona) entry.persona = e.persona;
   if (e.milestone) entry.milestone = e.milestone;
   if (e.annotation) entry.annotation = e.annotation;
+  if (e.change) entry.change = clipChange(e.change);
   return { ...inc, entries: [...inc.entries, entry], updatedAt: now };
 }
 
-const sys = (inc: Incident, category: Category, text: string, actor: string, now: number) =>
-  addEntry(inc, { category, text, source: 'system' }, actor, now);
+const sys = (
+  inc: Incident,
+  category: Category,
+  text: string,
+  actor: string,
+  now: number,
+  change?: EntryChange,
+) => addEntry(inc, { category, text, source: 'system', ...(change ? { change } : {}) }, actor, now);
+
+/** A value shown inside an audit entry's sentence: one line, short, "(none)" when empty. */
+const brief = (v: string | number | null | undefined, n = 120): string => {
+  const t = String(v ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return t ? `“${clip(t, n)}”` : '(none)';
+};
 
 export function createIncident(
   init: { title: string; severity?: Severity; symptom?: string; services?: string; at?: number },
@@ -811,7 +840,13 @@ export function strikeHistory(e: Pick<TimelineEntry, 'struck' | 'strikes'>): Str
   return e.struck ? [{ ...e.struck, action: 'strike' }] : [];
 }
 
-/** Mark an entry wrong (or undo that). It stays in the record, and so does every strike and restore (A8). */
+/** Audit entries (those with `change`) are part of the record and can't be struck. */
+export const canStrike = (e: Pick<TimelineEntry, 'change'>): boolean => !e.change;
+
+/**
+ * Mark an entry wrong (or undo that). It stays in the record, and so does every
+ * strike and restore (A8). An audit entry (`change`) is refused: nothing changes.
+ */
 export function strikeEntry(
   inc: Incident,
   id: string,
@@ -819,6 +854,8 @@ export function strikeEntry(
   now = Date.now(),
   reason?: string,
 ): Incident {
+  const target = inc.entries.find((e) => e.id === id);
+  if (!target || !canStrike(target)) return inc;
   return {
     ...inc,
     updatedAt: now,
@@ -909,6 +946,7 @@ export function setSeverity(inc: Incident, s: Severity, actor: string, now = Dat
     `Severity changed from ${inc.severity} to ${s}.`,
     actor,
     now,
+    { field: 'severity', old: inc.severity, new: s },
   );
 }
 
@@ -930,16 +968,50 @@ export function setRole(
     n ? `${ROLE_LABEL[role]}: ${n}.` : `${ROLE_LABEL[role]} unassigned.`,
     actor,
     now,
+    { field: `roles.${role}`, old: inc.roles[role] ?? null, new: n || null },
   );
 }
 
-/** Title, services, impact: plain fields, not logged on every keystroke. */
+/**
+ * Title, services, impact, work item: plain fields, set per commit (blur or
+ * Save), never per keystroke. With an `actor`, a change to services, impact or
+ * the work item is also logged as an audit entry (old and new values); without
+ * one (internal callers such as chatId) nothing is logged.
+ */
 export function setFields(
   inc: Incident,
   f: Partial<Pick<Incident, 'title' | 'services' | 'impact' | 'workItemId' | 'chatId'>>,
   now = Date.now(),
+  actor?: string,
 ): Incident {
-  return { ...inc, ...f, updatedAt: now };
+  let out: Incident = { ...inc, ...f, updatedAt: now };
+  if (actor === undefined) return out;
+  const log = (text: string, change: EntryChange) => {
+    out = sys(out, 'triage', text, actor, now, change);
+  };
+  if ('services' in f && (f.services ?? '') !== inc.services) {
+    log(`Affected services changed from ${brief(inc.services)} to ${brief(f.services)}.`, {
+      field: 'services',
+      old: inc.services,
+      new: f.services ?? '',
+    });
+  }
+  if ('impact' in f && (f.impact ?? '') !== inc.impact) {
+    log(`Business impact changed from ${brief(inc.impact)} to ${brief(f.impact)}.`, {
+      field: 'impact',
+      old: inc.impact,
+      new: f.impact ?? '',
+    });
+  }
+  if ('workItemId' in f && f.workItemId !== inc.workItemId) {
+    const show = (n?: number) => (n ? `#${n}` : '(none)');
+    log(`Work item changed from ${show(inc.workItemId)} to ${show(f.workItemId)}.`, {
+      field: 'workItemId',
+      old: inc.workItemId ?? null,
+      new: f.workItemId ?? null,
+    });
+  }
+  return out;
 }
 
 export function addAction(
@@ -973,7 +1045,7 @@ export function updateAction(
     ...inc,
     updatedAt: now,
     actions: inc.actions.map((a) => {
-      if (a.id !== id) return a;
+      if (a.id !== id || a.removedAt !== undefined) return a;
       const next = { ...a, ...patch };
       if (!next.due) delete next.due;
       if (!next.workItemId) delete next.workItemId;
@@ -982,8 +1054,37 @@ export function updateAction(
   };
 }
 
-export function removeAction(inc: Incident, id: string, now = Date.now()): Incident {
-  return { ...inc, actions: inc.actions.filter((a) => a.id !== id), updatedAt: now };
+/** The actions still in force: those without a tombstone. */
+export const liveActions = (inc: Pick<Incident, 'actions'>): ActionItem[] =>
+  inc.actions.filter((a) => a.removedAt === undefined);
+
+/**
+ * Remove an action. Nothing is deleted: the action keeps its place with
+ * `removedAt` and `removedBy` (a tombstone, so a merge cannot bring it back),
+ * and the removal is logged with the action's text as the old value. Readers
+ * use `liveActions()`. Removing a removed or unknown action changes nothing.
+ */
+export function removeAction(
+  inc: Incident,
+  id: string,
+  actor = 'Unknown',
+  now = Date.now(),
+): Incident {
+  const a = inc.actions.find((x) => x.id === id);
+  if (!a || a.removedAt !== undefined) return inc;
+  const who = actor.trim() || 'Unknown';
+  return sys(
+    {
+      ...inc,
+      actions: inc.actions.map((x) => (x.id === id ? { ...x, removedAt: now, removedBy: who } : x)),
+      updatedAt: now,
+    },
+    'note',
+    `Follow-up action removed: ${brief(a.text)}.`,
+    who,
+    now,
+    { field: 'action.removed', old: a.text, new: null },
+  );
 }
 
 export function setReview(inc: Incident, patch: Partial<Review>, now = Date.now()): Incident {
@@ -1061,10 +1162,38 @@ export function closeIncident(
   );
 }
 
+/**
+ * A stable id for a closure (not random), so two browsers that both reopen the
+ * same closure keep one copy when they merge by id.
+ */
+function closureId(closedAt: number, closedBy: string, kind: ClosureKind): string {
+  let h = 5381;
+  for (const ch of `${closedBy}|${kind}`) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+  return `closure-${closedAt.toString(36)}-${h.toString(36)}`;
+}
+
 export function reopenIncident(inc: Incident, actor: string, now = Date.now()): Incident {
   if (!inc.closedAt) return inc;
   const { closedAt: _a, closedBy: _b, closure: _c, ...rest } = inc;
-  return sys(rest, 'triage', 'Incident reopened.', actor, now);
+  const closure = closureOf(inc);
+  const who = actor.trim() || 'Unknown';
+  const kept: PreviousClosure = {
+    id: closureId(inc.closedAt, inc.closedBy ?? '', closure.kind),
+    ...closure,
+    closedAt: inc.closedAt,
+    closedBy: inc.closedBy ?? 'Unknown',
+    reopenedAt: now,
+    reopenedBy: who,
+  };
+  const previous = (inc.previousClosures ?? []).filter((p) => p.id !== kept.id);
+  return sys(
+    { ...rest, previousClosures: [...previous, kept] },
+    'triage',
+    'Incident reopened.',
+    actor,
+    now,
+    { field: 'reopen', old: closure.kind, new: 'open' },
+  );
 }
 
 // ---------- Milestones (rules the team owes; schedule in milestoneRules.ts) ----------

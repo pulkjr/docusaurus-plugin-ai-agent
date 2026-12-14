@@ -326,8 +326,10 @@ describe('incident report', () => {
     expect(md).toContain('| Time to resolve (TTR) | 50 min |');
     expect(md).toContain('### Executive summary'); // demoted under the report
     expect(md).toContain('| ☐ | Alert \\| on vpxd | Bo | 2027-01-15 | P1 | — |');
-    expect(md).toContain('| 14:05Z | Triage | Ana | vpxd stopped on vc01 |');
-    expect(md).toContain('| 13:50Z † | Detection | Ana | vSphere client 503 |');
+    expect(md).toContain('| 14:05:00Z | Triage | Ana | vpxd stopped on vc01 |');
+    expect(md).toContain(
+      '| 13:50:00Z † recorded 14:00:00Z | Detection | Ana | vSphere client 503 |',
+    );
     // Detection entry was backfilled to the impact start (10 min before it was written).
     expect(md).toContain('† Logged after the fact');
     const reviewed = reportMarkdown(setReview(inc, { reviewedAt: T0, reviewedBy: 'Ana' }), T0);

@@ -158,6 +158,38 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await audit(page, info, 'incident-list-active', ['main']);
     });
 
+    test('incident timeline with audit entries, reopened report', async ({ page }, info) => {
+      await prime(page, '/incident');
+      await declare(page, 'Audit check');
+      await page.getByLabel('Timeline note').fill('Wrong note');
+      await page.getByRole('button', { name: /^Log / }).click();
+      await page
+        .getByRole('listitem')
+        .filter({ hasText: 'Wrong note' })
+        .getByRole('button', { name: 'Mark wrong' })
+        .click();
+      await page.getByLabel('Severity').selectOption('SEV1');
+      const services = page.getByLabel('Affected services, hosts, LUNs');
+      await services.fill('esx01');
+      await services.blur();
+      await expect(
+        page.getByRole('listitem').filter({ hasText: 'Affected services changed' }),
+      ).toBeVisible();
+      await audit(page, info, 'incident-timeline-audit', ['main']);
+      await page.getByRole('button', { name: 'Close as false positive…' }).click();
+      await page.getByLabel('Why it was a false positive').fill('Sensor fault');
+      await page.getByRole('button', { name: 'Close as false positive', exact: true }).click();
+      await page.getByRole('button', { name: 'Yes, close it' }).click();
+      await page.getByRole('button', { name: 'Reopen' }).click();
+      await page.getByRole('tab', { name: 'Timeline' }).click();
+      await expect(
+        page.getByRole('listitem').filter({ hasText: 'Incident reopened.' }),
+      ).toBeVisible();
+      await audit(page, info, 'incident-timeline-reopened', ['main']);
+      await page.getByRole('tab', { name: /After-action report/ }).click();
+      await audit(page, info, 'incident-report-reopened', ['main']);
+    });
+
     test('import JSON: error and success status', async ({ page }, info) => {
       const pick = (text: string) =>
         page.getByTestId('import-file').setInputFiles({

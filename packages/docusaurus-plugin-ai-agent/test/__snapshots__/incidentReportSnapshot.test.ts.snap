@@ -1,0 +1,89 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`after-action report rendering > matches the snapshot 1`] = `
+"# After-action report: vCenter outage
+
+**INC-20261212-1400** · SEV2 · Closed (review held elsewhere) · generated 2026-12-12 16:00:00Z
+
+> **After-action review held elsewhere:** PIR-12. Closed by Bo on 2026-12-12 15:00:00Z.
+
+## Summary
+
+| | Detail |
+|---|---|
+| Affected | vc01, vc02 |
+| Impact | Not recorded |
+| Incident commander | Ana |
+| Technical lead | Unassigned |
+| Communications lead | Unassigned |
+
+## Key times (UTC)
+
+| Milestone | Time |
+|---|---|
+| Impact started | 2026-12-12 14:00:00Z |
+| Detected | 2026-12-12 14:00:00Z |
+| Declared (acknowledged) | 2026-12-12 14:00:00Z |
+| Mitigated (contained) | — |
+| Resolved | 2026-12-12 14:30:00Z |
+
+| Metric | Value |
+|---|---|
+| Time to detect (TTD) | 0 s |
+| Time to acknowledge (TTA) | 0 s |
+| Time to contain / mitigate (TTC) | — |
+| Time to resolve (TTR) | 30 min |
+
+## Escalations
+
+_None._
+
+## Milestones
+
+_No milestone rules._
+
+## Follow-up actions
+
+| | Action | Owner | Due | Priority | Work item |
+|---|---|---|---|---|---|
+| ☐ | Add vpxd memory alert | Bo | 2027-01-15 | P1 | — |
+
+**Removed actions**
+
+| Action | Removed by | Removed at |
+|---|---|---|
+| Rewrite the runbook | Ana | 2026-12-12 14:33:00Z |
+
+## Previous closures
+
+| Closed | Closed by | How | Reopened | Reopened by |
+|---|---|---|---|---|
+| 2026-12-12 14:40:00Z | Ana | Review done elsewhere: PIR-12 | 2026-12-12 14:50:00Z | Bo |
+
+## Timeline (UTC)
+
+| Time | Category | Who | What |
+|---|---|---|---|
+| 14:00:00Z | Triage | system (Ana) | Incident declared (SEV3), Ana is incident commander. |
+| 14:02:30Z † recorded 14:20:11Z | Detection | Bo | Alert fired for datastore latency |
+| 14:05:07Z | Triage | Ana | vpxd stopped on vc01 |
+| 14:09:00Z † recorded 2026-12-13 02:00:04Z | Note | Bo | Vendor call held on the bridge |
+| 14:10:00Z | Triage | system (Ana) | SEV changed from SEV3 to SEV2 by Ana |
+| 14:11:00Z | Triage | system (Ana) | Affected services changed from “vc01” to “vc01, vc02” by Ana |
+| 14:30:00Z | Resolution | system (Ana) | Resolved at 2026-12-12 14:30:00Z. |
+| 14:33:00Z | Note | system (Ana) | Follow-up action removed by Ana: “Rewrite the runbook” |
+| 14:40:00Z | Resolution | system (Ana) | Incident closed; after-action review held elsewhere: PIR-12. |
+| 14:50:00Z | Triage | system (Bo) | Incident reopened by Bo (it had been closed: external) |
+| 15:00:00Z | Resolution | system (Bo) | Incident closed; after-action review held elsewhere: PIR-12. |
+
+† Logged after the fact: the time is when it happened, and "recorded" is when it was written down.
+
+## Appendix: struck entries
+
+Entries marked wrong stay in the record but are left out of the timeline above.
+
+| Entry time | Who | What | Struck or restored | Now |
+|---|---|---|---|---|
+| 2026-12-12 14:08:00Z | Cy | Restarted the wrong host | Struck by Ana at 2026-12-12 14:09:15Z: It was vc02, not vc01 | Still struck |
+"
+`;

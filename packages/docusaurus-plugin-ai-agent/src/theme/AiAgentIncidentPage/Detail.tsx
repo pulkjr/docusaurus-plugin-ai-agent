@@ -27,6 +27,7 @@ import {
   statusOf,
   statusText,
   strikeEntry,
+  canStrike,
   strikeHistory,
   utcDate,
   utcInput,
@@ -225,7 +226,7 @@ function Entry({ e, inc, actor }: { e: TimelineEntry; inc: Incident; actor: stri
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(e.text);
   const backfilled = e.recordedAt - e.at > 120_000;
-  const who = e.source === 'system' ? 'System' : e.actor;
+  const who = e.source === 'system' ? (e.change ? `System, by ${e.actor}` : 'System') : e.actor;
   return (
     <li
       id={`entry-${e.id}`}
@@ -327,7 +328,7 @@ function Entry({ e, inc, actor }: { e: TimelineEntry; inc: Incident; actor: stri
             <pre className={styles.output}>{e.detail}</pre>
           ))}
       </div>
-      {!inc.closedAt && e.source !== 'system' && !editing && (
+      {!inc.closedAt && e.source !== 'system' && canStrike(e) && !editing && (
         <div className={styles.entryActions}>
           {e.source === 'human' && !e.struck && (
             <Button
@@ -531,7 +532,9 @@ function Side({
             label="Affected services, hosts, LUNs"
             value={inc.services}
             multiline
-            onCommit={(v) => incidents.update(inc.id, (i) => setFields(i, { services: v }))}
+            onCommit={(v) =>
+              incidents.update(inc.id, (i) => setFields(i, { services: v }, Date.now(), actor))
+            }
           />
         </label>
         <label className={styles.field}>
@@ -541,7 +544,9 @@ function Side({
             value={inc.impact}
             multiline
             placeholder="Who could not do what, and how many"
-            onCommit={(v) => incidents.update(inc.id, (i) => setFields(i, { impact: v }))}
+            onCommit={(v) =>
+              incidents.update(inc.id, (i) => setFields(i, { impact: v }, Date.now(), actor))
+            }
           />
         </label>
         <label className={styles.field}>
@@ -551,7 +556,9 @@ function Side({
             value={inc.workItemId ? `#${inc.workItemId}` : ''}
             placeholder="ADO #12345 or link"
             onCommit={(v) =>
-              incidents.update(inc.id, (i) => setFields(i, { workItemId: parseWorkItemId(v) }))
+              incidents.update(inc.id, (i) =>
+                setFields(i, { workItemId: parseWorkItemId(v) }, Date.now(), actor),
+              )
             }
           />
         </label>

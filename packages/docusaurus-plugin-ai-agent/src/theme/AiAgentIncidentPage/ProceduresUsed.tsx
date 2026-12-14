@@ -4,7 +4,7 @@ import { useDocsData } from '../../client/hooks.js';
 import { revisionOf } from '../../client/revision.js';
 import { findPage } from '../../client/data.js';
 import { incidents } from '../../client/useIncidents.js';
-import { addAction, utcTime, type Incident } from '../../client/incident.js';
+import { addAction, liveActions, utcTime, type Incident } from '../../client/incident.js';
 import { proceduresUsed } from '../../client/incidentReport.js';
 import { NOTE_KIND_LABEL, incidentNotes, type PageNote } from '../../client/annotations.js';
 import Button from '../AiAgent/Button.js';
@@ -60,7 +60,7 @@ export function ProcedureNotes({
       {shown.length > 0 ? (
         <ul className={styles.procNoteList}>
           {shown.map((n) => {
-            const exists = inc.actions.some((a) => a.text === actionFor(n));
+            const exists = liveActions(inc).some((a) => a.text === actionFor(n));
             return (
               <li key={n.id} data-kind={n.kind}>
                 <span className={styles.procNoteKind}>{NOTE_KIND_LABEL[n.kind]}</span>

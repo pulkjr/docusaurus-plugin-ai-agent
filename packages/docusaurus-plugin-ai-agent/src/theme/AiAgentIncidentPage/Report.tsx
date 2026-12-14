@@ -9,6 +9,7 @@ import { parseWorkItemId } from '../../client/worklog.js';
 import {
   addAction,
   formatDuration,
+  liveActions,
   METRIC_LABEL,
   metrics,
   removeAction,
@@ -117,7 +118,7 @@ function Draft({ inc, actor }: { inc: Incident; actor: string }) {
   };
 
   const suggestions = suggestedActions(inc.review.draft).filter(
-    (s) => !inc.actions.some((a) => a.text === s.text),
+    (s) => !liveActions(inc).some((a) => a.text === s.text),
   );
 
   return (
@@ -353,7 +354,9 @@ function ActionRow({ inc, a }: { inc: Incident; a: ActionItem }) {
           <Button
             variant="ghost"
             aria-label={`Remove action: ${a.text}`}
-            onClick={() => incidents.update(inc.id, (i) => removeAction(i, a.id))}
+            onClick={() =>
+              incidents.update(inc.id, (i) => removeAction(i, a.id, incidents.actor()))
+            }
           >
             Remove
           </Button>
@@ -377,7 +380,7 @@ function Actions({ inc }: { inc: Incident }) {
         Each needs an owner and a due date. Think about runbook fixes, alert thresholds, monitoring
         gaps and tooling, so the next responder has it easier. Add the ADO work item that tracks it.
       </p>
-      {inc.actions.length > 0 && (
+      {liveActions(inc).length > 0 && (
         <div className={styles.tableWrap}>
           <table className={styles.actions}>
             <thead>
@@ -392,7 +395,7 @@ function Actions({ inc }: { inc: Incident }) {
               </tr>
             </thead>
             <tbody>
-              {inc.actions.map((a) => (
+              {liveActions(inc).map((a) => (
                 <ActionRow key={a.id} inc={inc} a={a} />
               ))}
             </tbody>
@@ -421,7 +424,7 @@ function Actions({ inc }: { inc: Incident }) {
           </Button>
         </form>
       )}
-      {!inc.actions.length && (
+      {!liveActions(inc).length && (
         <label className={styles.field}>
           Or, why no follow-up is needed
           <input

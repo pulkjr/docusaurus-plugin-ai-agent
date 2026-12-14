@@ -465,11 +465,6 @@ textarea.input {
 .entryActions {
   display: flex;
   gap: var(--ai-agent-space-1);
-  opacity: 0.55;
-}
-.entry:hover .entryActions,
-.entryActions:focus-within {
-  opacity: 1;
 }
 .editRow {
   display: flex;

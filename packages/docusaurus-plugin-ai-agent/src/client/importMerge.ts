@@ -22,6 +22,7 @@ import {
   byTime,
   escalationsOf,
   isIncident,
+  liveActions,
   MILESTONE_LABEL,
   pagesOf,
   strikeHistory,
@@ -335,7 +336,7 @@ export function mergeIncident(
       isNew: true,
       added: {
         entries: imported.entries.length,
-        actions: imported.actions.length,
+        actions: liveActions(imported).length,
         escalations: escalationsOf(imported).length,
         pages: pagesOf(imported).length,
       },

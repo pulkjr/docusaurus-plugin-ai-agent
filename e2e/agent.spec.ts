@@ -491,7 +491,9 @@ test.describe('incident mode', () => {
     expect(text).toContain('# After-action report: vcenter is down');
     expect(text).toContain('Admins could not manage VMs in Boston');
     expect(text).toContain('Review the runbooks used during this incident');
-    expect(text).toMatch(/\| \d\d:\d\dZ † \| Detection \| Ana \| Alert fired \|/);
+    expect(text).toMatch(
+      /\| \d\d:\d\d:\d\dZ † recorded [\d: -]+Z \| Detection \| Ana \| Alert fired \|/,
+    );
     expect(text).toContain('## Escalations');
     expect(text).toMatch(/\| VMware support \| Vendor support \| 2412-0099 \|/);
 
