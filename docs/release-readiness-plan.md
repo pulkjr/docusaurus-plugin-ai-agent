@@ -490,7 +490,7 @@ _Last updated 2026-12-13. Update this section at the end of every working sessio
 | E2/E3         | `d76f41c`, `8eff23d` | Owner email per step with an exact `copyOf` source and masked excerpts; Report a problem and "This answer was wrong" (`feedback` option). See "E2 status" and "E3 status". |
 | E+G QA        | `3e45254`, `a385631` | Workstream E and G review: mask before clipping, shallow-clone commits, token-based secret params, owner email fallbacks. See "Workstreams E and G QA".                    |
 | D S0          | `3c0d39c`            | The optional D fields, `migrateIncidentV4` (not wired), merge rules, export `environment.label`; `INCIDENT_VERSION` stays 3 until S2. See "D architecture".                |
-| F1–F5         | (pending)            | Go-live docs: threat model, operations, deployment, consuming, authoring kit; stale README/SECURITY statements fixed. See "F status".                                      |
+| F1–F5         | `9334d24`            | Go-live docs: threat model, operations, deployment, consuming, authoring kit; stale README/SECURITY statements fixed. See "F status".                                      |
 
 **Next, in order:**
 
