@@ -57,7 +57,7 @@
     "@docusaurus/utils-validation": "^3.5.0",
     "gray-matter": "^4.0.3",
     "minisearch": "^7.2.0",
-    "node-html-parser": "^9.0.20",
+    "node-html-parser": "^9.0.22",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1"
   },
