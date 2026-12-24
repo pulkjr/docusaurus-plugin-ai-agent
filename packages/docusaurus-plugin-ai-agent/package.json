@@ -1,6 +1,6 @@
 {
   "name": "docusaurus-plugin-ai-agent",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Docusaurus v3 plugin: borderless navbar search, full search page, and a static OpenAI-compatible AI agent with build-time skills.",
   "license": "MIT",
   "type": "module",
