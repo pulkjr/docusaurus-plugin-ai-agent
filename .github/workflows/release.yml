@@ -40,11 +40,11 @@ jobs:
       tag_name: ${{ steps.rp.outputs['packages/docusaurus-plugin-ai-agent--tag_name'] }}
       sha: ${{ steps.rp.outputs['packages/docusaurus-plugin-ai-agent--sha'] }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - id: rp
-        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           # PRs opened with the default GITHUB_TOKEN do not trigger CI. Set the optional
           # RELEASE_PLEASE_TOKEN secret (see docs/repo-setup.md) so the release PR gets checks.
@@ -67,7 +67,7 @@ jobs:
       TAG: ${{ needs.release-please.outputs.tag_name }}
       SHA: ${{ needs.release-please.outputs.sha }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - name: Wait for "CI OK" on the release commit
@@ -129,7 +129,7 @@ jobs:
       TAG: ${{ github.ref_name }}
       DIST_TAG: ${{ inputs.dist-tag }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - name: Check that this run is on a release tag
